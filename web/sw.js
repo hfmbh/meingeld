@@ -1,0 +1,54 @@
+// Service Worker: macht die App offline nutzbar.
+// App-Dateien: zuerst aus dem Cache, im Hintergrund aktualisieren (stale-while-revalidate).
+// Große Bibliotheken (Texterkennung, PDF) werden beim ersten Gebrauch geladen und dann zwischengespeichert.
+
+const VERSION = 'meingeld-v14';
+const SHELL = [
+  './', 'index.html', 'manifest.webmanifest', 'css/app.css',
+  'js/app.js', 'js/version.js', 'js/lib.js', 'js/ui.js', 'js/util.js', 'js/store.js', 'js/components.js', 'js/ocr.js', 'js/demo.js',
+  'js/logic/categories.js', 'js/logic/categorizer.js', 'js/logic/csv.js', 'js/logic/detector.js', 'js/logic/invoice.js',
+  'js/logic/matcher.js', 'js/logic/terms.js', 'js/logic/statement.js',
+  'js/views/dashboard.js', 'js/views/transactions.js', 'js/views/contracts.js', 'js/views/receipts.js',
+  'js/views/utilities.js', 'js/views/accounts.js',
+  'vendor/preact.module.js', 'vendor/hooks.module.js', 'vendor/htm.module.js',
+  'icons/icon-192.png', 'icons/apple-touch-icon.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(VERSION)
+      .then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return;
+  const isVendor = request.url.includes('/vendor/');
+  event.respondWith(
+    caches.open(VERSION).then(async (cache) => {
+      const cached = await cache.match(request, { ignoreSearch: true });
+      // Beim Server nachfragen (ETag), nicht den Browser-Cache nehmen
+      const network = fetch(request, isVendor ? {} : { cache: 'no-cache' })
+        .then((response) => {
+          if (response.ok) cache.put(request, response.clone());
+          return response;
+        })
+        .catch(() => cached);
+      if (cached) {
+        if (!isVendor) event.waitUntil(network);
+        return cached;
+      }
+      return network;
+    }),
+  );
+});

@@ -1,0 +1,404 @@
+import { html, useState } from '../lib.js';
+import { Amount, CategoryIcon, Empty, Labeled, Page, ProgressBar, Row, Section, Segmented, Select, Sheet, TextInput, AmountInput, Toggle } from '../components.js';
+import { ACCOUNT_KINDS, CATEGORIES, accountKind, category } from '../logic/categories.js';
+import { decode, parse } from '../logic/csv.js';
+import { parseStatement } from '../logic/statement.js';
+import { loadPdf, recognize } from '../ocr.js';
+import { APP_VERSION } from '../version.js';
+
+const NEW_ACCOUNT = '__neu';
+
+/** Fehler mit verständlicher Meldung für die Anzeige */
+const userError = (message) => Object.assign(new Error(message), { userFacing: true });
+
+const withTimeout = (promise, ms, message) => Promise.race([
+  promise,
+  new Promise((_, reject) => setTimeout(() => reject(userError(message)), ms)),
+]);
+import {
+  accountById, balance, deleteAccount, deleteBudget, deleteEverything, exportBackup, importBackup, importRows, isIncluded,
+  newAccount, save, setCurrentBalance, setSetting, setting, state, update,
+} from '../store.js';
+import { back, confirmDestructive, link, openSheet, toast } from '../ui.js';
+import { daysInMonth, euro, fmtDate, fmtDateLong, monthKey, parts, sum, today } from '../util.js';
+import { loadDemo, removeDemo } from '../demo.js';
+import { MonthPicker } from './dashboard.js';
+import { TransactionRow } from './transactions.js';
+
+const formatIban = (iban) => (iban ? iban.replace(/\s/g, '').toUpperCase().replace(/(.{4})/g, '$1 ').trim() : '');
+
+function readTheme() {
+  try { return localStorage.getItem('mg-theme') || 'dark'; } catch { return 'dark'; }
+}
+
+export function applyTheme(theme) {
+  try { localStorage.setItem('mg-theme', theme); } catch { /* privat */ }
+  document.documentElement.setAttribute('data-theme', theme);
+  const dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#000000' : '#f2f2f7');
+}
+
+export function Accounts() {
+  const [busy, setBusy] = useState(false);
+  const [theme, setTheme] = useState(readTheme);
+  const total = sum(state.accounts.filter((a) => a.included !== false).map(balance));
+  const lastBackup = setting('lastBackup');
+
+  const doExport = async () => {
+    setBusy(true);
+    try {
+      const blob = await exportBackup();
+      const name = `MeinGeld-Sicherung-${today()}.json`;
+      const file = new File([blob], name, { type: 'application/json' });
+      if (navigator.canShare?.({ files: [file] }) && /iphone|ipad|android/i.test(navigator.userAgent)) {
+        await navigator.share({ files: [file], title: 'MeinGeld-Sicherung' });
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      }
+      setSetting('lastBackup', today());
+      toast('Sicherung erstellt');
+    } catch (e) {
+      if (e?.name !== 'AbortError') toast('Sicherung fehlgeschlagen');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doImport = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/json,.json';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      if (!(await confirmDestructive('Sicherung wiederherstellen? Alle aktuellen Daten werden dabei ersetzt.', 'Wiederherstellen'))) return;
+      try {
+        await importBackup(await file.text());
+        toast('Sicherung wiederhergestellt');
+      } catch (e) {
+        toast(e.message || 'Die Datei konnte nicht gelesen werden.');
+      }
+    };
+    input.click();
+  };
+
+  const wipe = async () => {
+    if (await confirmDestructive('Wirklich alle Konten, Umsätze, Verträge, Belege, Budgets und Regeln löschen?', 'Alles löschen')) {
+      await deleteEverything();
+      toast('Alle Daten gelöscht');
+    }
+  };
+
+  return html`
+    <${Page} title="Konten">
+      <${Section} header="Konten" footer=${state.accounts.length ? `Gesamt: ${euro(total)}` : null}>
+        ${!state.accounts.length && html`<div class="row muted">Noch keine Konten</div>`}
+        ${state.accounts.map((a) => html`
+          <${Row} href=${link('konto', a.id)}>
+            <span class="row-icon">${accountKind(a.kind).icon}</span>
+            <span class="grow ellipsis"><span>${a.name}</span><span class="muted small mono">${a.iban ? formatIban(a.iban) : accountKind(a.kind).name}</span></span>
+            <span class=${a.included === false ? 'dim' : ''}><${Amount} value=${balance(a)} /></span>
+          <//>`)}
+        <${Row} onClick=${() => openSheet(AccountEditor, {})} chevron=${false}><span class="grow link-text">＋ Konto anlegen</span><//>
+      <//>
+
+      <${Section} header="Import">
+        <${Row} onClick=${() => openSheet(ImportSheet, {})} chevron=${false}>
+          <span class="row-icon">⬇️</span><span class="grow">Umsätze importieren (CSV oder PDF)</span>
+        <//>
+        <${Row} onClick=${() => openSheet(CsvHelp, {})}><span class="row-icon">❓</span><span class="grow">So exportierst du Umsätze</span><//>
+      <//>
+
+      <${Section} header="Sicherung" footer=${`Alle Daten liegen nur in diesem Browser auf diesem Gerät. Erstelle regelmäßig eine Sicherung (z. B. in iCloud Drive oder Google Drive). ${lastBackup ? `Letzte Sicherung: ${fmtDateLong(lastBackup)}.` : 'Es gibt noch keine Sicherung.'}${state.persisted === false ? ' Hinweis: Der Browser hat dauerhaften Speicher nicht bestätigt – als App vom Home-Bildschirm öffnen hilft.' : ''}`}>
+        <${Row} onClick=${doExport} chevron=${false}><span class="row-icon">💾</span><span class="grow">${busy ? 'Sicherung wird erstellt …' : 'Sicherung erstellen'}</span><//>
+        <${Row} onClick=${doImport} chevron=${false}><span class="row-icon">♻️</span><span class="grow">Sicherung wiederherstellen</span><//>
+      <//>
+
+      <${Section} header="Darstellung">
+        <div class="row"><${Segmented} value=${theme} onChange=${(v) => { applyTheme(v); setTheme(v); }}
+          options=${[{ value: 'dark', label: 'Dunkel' }, { value: 'light', label: 'Hell' }, { value: 'auto', label: 'Automatisch' }]} /></div>
+      <//>
+
+      <${Section} header="Daten" footer=${`MeinGeld Version ${APP_VERSION}`}>
+        <${Row} onClick=${() => loadDemo()} chevron=${false}><span class="grow link-text">Demo-Daten laden</span><//>
+        <${Row} onClick=${() => removeDemo()} chevron=${false}><span class="grow link-text">Demo-Daten entfernen</span><//>
+        <${Row} onClick=${wipe} chevron=${false}><span class="grow danger">Alle Daten löschen</span><//>
+      <//>
+    <//>`;
+}
+
+export function AccountDetail({ id }) {
+  const a = accountById(id);
+  if (!a) return html`<${Page} title="Konto" backTo="konten"><${Empty} icon="🤷" title="Konto nicht gefunden" /><//>`;
+  const recent = state.transactions.filter((t) => t.accountId === a.id).sort((x, y) => (x.date < y.date ? 1 : -1));
+  const remove = async () => {
+    if (await confirmDestructive(`Konto „${a.name}“ mit allen ${recent.length} Umsätzen löschen?`, 'Löschen')) {
+      back('konten');
+      setTimeout(() => deleteAccount(a), 50);
+    }
+  };
+  return html`
+    <${Page} title=${a.name} large=${false} backTo="konten" actions=${html`<button class="link" onClick=${() => openSheet(AccountEditor, { account: a })}>Bearbeiten</button>`}>
+      <${Section}>
+        <div class="row stack center">
+          <span class="row-icon big">${accountKind(a.kind).icon}</span>
+          <span class="big-number"><${Amount} value=${balance(a)} /></span>
+          ${a.iban && html`<span class="muted small mono">${formatIban(a.iban)}</span>`}
+        </div>
+      <//>
+      <${Section}>
+        <${Row} onClick=${() => openSheet(ImportSheet, { accountId: a.id })} chevron=${false}><span class="row-icon">⬇️</span><span class="grow">Umsätze importieren (CSV oder PDF)</span><//>
+        <${Toggle} label="In Übersicht einbeziehen" checked=${a.included !== false} onChange=${(v) => update('accounts', a, { included: v })} />
+      <//>
+      <${Section} header=${`Umsätze (${recent.length})`}>
+        ${recent.slice(0, 30).map((t) => html`<${TransactionRow} t=${t} />`)}
+      <//>
+      <${Section}><${Row} onClick=${remove} chevron=${false}><span class="grow danger">Konto löschen</span><//><//>
+    <//>`;
+}
+
+export function AccountEditor({ close, account }) {
+  const [name, setName] = useState(account?.name || '');
+  const [kind, setKind] = useState(account?.kind || 'girokonto');
+  const [iban, setIban] = useState(account?.iban || '');
+  const [current, setCurrent] = useState(account ? balance(account) : null);
+  const saveIt = () => {
+    if (account) {
+      update('accounts', account, { name: name.trim(), kind, iban: iban.replace(/\s/g, '').toUpperCase() || null });
+      if (current !== null && Math.abs(current - balance(account)) > 0.004) setCurrentBalance(account, current);
+    } else {
+      newAccount({ name: name.trim(), kind, iban: iban.replace(/\s/g, '').toUpperCase(), currentBalance: current || 0 });
+    }
+    close(true);
+  };
+  return html`
+    <${Sheet} title=${account ? 'Konto bearbeiten' : 'Neues Konto'} close=${() => close()} onSave=${saveIt} saveDisabled=${!name.trim()}>
+      <${Section}>
+        <${TextInput} label="Name" placeholder="z. B. Girokonto Sparkasse" value=${name} onInput=${setName} />
+        <${Select} label="Art" value=${kind} onChange=${setKind} options=${ACCOUNT_KINDS.map((k) => ({ value: k.id, label: `${k.icon} ${k.name}` }))} />
+        <${TextInput} label="IBAN" placeholder="optional" value=${iban} onInput=${setIban} />
+      <//>
+      <${Section} footer="Der aktuelle Kontostand laut Online-Banking. Importierte Umsätze verändern ihn nicht rückwirkend.">
+        <${AmountInput} label="Kontostand" value=${current} onChange=${setCurrent} />
+      <//>
+    <//>`;
+}
+
+export function ImportSheet({ close, accountId }) {
+  const [target, setTarget] = useState(accountId || state.accounts[0]?.id || NEW_ACCOUNT);
+  const [newName, setNewName] = useState('Girokonto');
+  const [newBalance, setNewBalance] = useState(null);
+  const [newIban, setNewIban] = useState('');
+  const needsAccount = target === NEW_ACCOUNT;
+  const [rows, setRows] = useState(null);
+  const [stmt, setStmt] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [keepBalance, setKeepBalance] = useState(true);
+  const [applyClosing, setApplyClosing] = useState(true);
+  const [fileName, setFileName] = useState('');
+
+  const readPdf = async (file) => {
+    setBusy('PDF wird gelesen …');
+    let { lines } = await loadPdf(file, 0, 200);
+    if (lines.length < 5) {
+      // Gescannter Auszug ohne Textebene: Texterkennung Seite für Seite
+      const { canvases } = await loadPdf(file, 12, 12);
+      lines = [];
+      for (let i = 0; i < canvases.length; i++) {
+        setBusy(`Texterkennung Seite ${i + 1} von ${canvases.length} …`);
+        lines = lines.concat(await recognize(canvases[i]));
+      }
+    }
+    const result = parseStatement(lines);
+    if (!result.rows.length) throw userError('In diesem PDF wurden keine Buchungen gefunden. Ist es ein Kontoauszug mit Spalten für Datum und Betrag? Rechnungen, Verträge und Tilgungspläne bitte unter „Belege“ hinzufügen.');
+    return result;
+  };
+
+  const handleFile = async (file) => {
+    setFileName(file.name);
+    setRows(null);
+    setStmt(null);
+    setError(null);
+    setBusy('Datei wird gelesen …');
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const magic = String.fromCharCode(...bytes.slice(0, 4));
+      if (magic.startsWith('PK') || (bytes[0] === 0xd0 && bytes[1] === 0xcf)) {
+        setError('Das ist eine Excel-Datei. Bitte im Online-Banking das Format „CSV“ (z. B. „CSV-CAMT V2“) oder PDF wählen.');
+        return;
+      }
+      if (magic === '%PDF' || /\.pdf$/i.test(file.name)) {
+        const result = await withTimeout(readPdf(new File([bytes], file.name, { type: 'application/pdf' })), 120000,
+          'Das Lesen des PDFs hat zu lange gedauert. Bitte schließe die App ganz und versuche es erneut.');
+        setStmt(result);
+        setRows(result.rows);
+        // Passendes Konto über die IBAN finden, sonst neues Konto vorschlagen
+        const match = result.iban && state.accounts.find((a) => (a.iban || '').replace(/\s/g, '') === result.iban);
+        if (match) setTarget(match.id);
+        else if (!accountId) {
+          setTarget(NEW_ACCOUNT);
+          setNewName(`Girokonto ${result.bank || ''}`.trim());
+          setNewIban(result.iban || '');
+          if (result.closingBalance !== null) setNewBalance(result.closingBalance);
+        }
+        return;
+      }
+      const text = decode(bytes);
+      try {
+        setRows(parse(text));
+      } catch (e) {
+        const firstLine = text.split(/\r?\n/).find((l) => l.trim()) || '(leer)';
+        setError(`${e.message}\n\nErste Zeile der Datei: ${firstLine.slice(0, 160)}`);
+      }
+    } catch (e) {
+      console.error(e);
+      setError(e?.userFacing ? e.message : `Die Datei konnte nicht gelesen werden.\n\nTechnischer Hinweis: ${e?.message || e}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const pick = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    // Kein Dateityp-Filter: iOS graut CSV-Dateien sonst je nach Bank aus.
+    // Im Dokument einhängen: Safari meldet die Auswahl sonst nicht immer zuverlässig.
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      input.remove();
+      if (file) handleFile(file);
+    });
+    input.addEventListener('cancel', () => input.remove());
+    input.click();
+  };
+
+  const run = () => {
+    const account = needsAccount
+      ? newAccount({ name: newName.trim() || 'Girokonto', kind: 'girokonto', iban: newIban, currentBalance: newBalance || 0 })
+      : accountById(target);
+    const result = importRows(rows, account, needsAccount ? true : keepBalance);
+    if (!needsAccount && stmt?.closingBalance !== null && stmt?.closingBalance !== undefined && applyClosing) setCurrentBalance(account, stmt.closingBalance);
+    toast(`${result.added} Umsätze importiert${result.skipped ? `, ${result.skipped} schon vorhanden` : ''}`);
+    close(true);
+  };
+
+  const income = rows ? sum(rows.filter((r) => r.amount > 0 && r.category !== 'umbuchung').map((r) => r.amount)) : 0;
+  const expense = rows ? sum(rows.filter((r) => r.amount < 0 && r.category !== 'umbuchung').map((r) => r.amount)) : 0;
+  const transfers = rows ? rows.filter((r) => r.category === 'umbuchung').length : 0;
+  const accountOptions = [...state.accounts.map((a) => ({ value: a.id, label: a.name })), { value: NEW_ACCOUNT, label: '＋ Neues Konto' }];
+  return html`
+    <${Sheet} title="Umsätze importieren" close=${() => close()} onSave=${run} saveLabel="Importieren" saveDisabled=${!rows || !!busy}>
+      <${Section} footer="CSV-Export aus dem Online-Banking oder PDF-Kontoauszug. Bereits importierte Umsätze werden übersprungen.">
+        ${state.accounts.length > 0 && html`<${Select} label="Konto" value=${target} onChange=${setTarget} options=${accountOptions} />`}
+        <${Row} onClick=${pick} chevron=${false}><span class="row-icon">📂</span><span class="grow">${fileName || 'CSV- oder PDF-Datei auswählen'}</span><//>
+      <//>
+      ${needsAccount && html`
+        <${Section} header="Neues Konto" footer="Wird beim Import angelegt. Kontostand laut Online-Banking bzw. Auszug.">
+          <${TextInput} label="Name" value=${newName} onInput=${setNewName} />
+          <${TextInput} label="IBAN" placeholder="optional" value=${newIban} onInput=${setNewIban} />
+          <${AmountInput} label="Kontostand" value=${newBalance} onChange=${setNewBalance} />
+        <//>`}
+      ${busy && html`<${Section}><div class="row"><span class="spinner"></span><span>${busy}</span></div><//>`}
+      ${error && html`<${Section}><div class="row warning pre">⚠️ ${error}</div><//>`}
+      ${rows && html`
+        <${Section} header="Vorschau">
+          <${Labeled} label="Umsätze" value=${String(rows.length)} />
+          <${Labeled} label="Zeitraum" value=${`${fmtDate(rows.map((r) => r.date).sort()[0])} – ${fmtDate(rows.map((r) => r.date).sort().at(-1))}`} />
+          <${Labeled} label="Eingänge" value=${euro(income)} />
+          <${Labeled} label="Ausgänge" value=${euro(expense)} />
+          ${transfers > 0 && html`<${Labeled} label="Umbuchungen (eigene Konten)" value=${String(transfers)} />`}
+          ${stmt && stmt.rows.some((r) => r.balance !== null) && html`
+            <div class="row ${stmt.warnings ? 'warning' : 'positive'} small">${stmt.warnings ? `⚠️ ${stmt.warnings} Beträge passen nicht zum Saldo – bitte prüfen` : '✓ Alle Beträge mit dem Saldo des Auszugs geprüft'}</div>`}
+          ${rows.slice(0, 5).map((r) => html`<div class="row"><span class="grow ellipsis"><span class="ellipsis">${r.counterparty || r.purpose || '–'}</span><span class="muted small">${fmtDate(r.date)}</span></span><${Amount} value=${r.amount} /></div>`)}
+        <//>
+        ${!needsAccount && stmt?.closingBalance !== null && stmt?.closingBalance !== undefined && html`
+          <${Section}><${Toggle} label=${`Kontostand auf ${euro(stmt.closingBalance)} setzen (laut Auszug)`} checked=${applyClosing} onChange=${setApplyClosing} /><//>`}
+        ${!needsAccount && !(stmt?.closingBalance !== null && stmt?.closingBalance !== undefined) && html`
+        <${Section} footer="Empfohlen: Dein eingetragener Kontostand bleibt unverändert, die importierten Umsätze gelten als Vergangenheit.">
+          <${Toggle} label="Kontostand beibehalten" checked=${keepBalance} onChange=${setKeepBalance} />
+        <//>`}`}
+      <p class="section-footer">Bereits importierte Umsätze werden übersprungen. Du kannst also jederzeit einfach die neueste Datei importieren. Danach werden Zahlungen automatisch Verträgen und Belegen zugeordnet.</p>
+    <//>`;
+}
+
+function CsvHelp({ close }) {
+  const banks = [
+    ['Sparkasse', 'Umsätze → Export → „CSV-CAMT V2“ oder „CSV-MT940“'],
+    ['Volksbank / Raiffeisenbank', 'Umsätze → Exportieren → CSV'],
+    ['ING', 'Umsätze → Download (Pfeil-Symbol) → CSV'],
+    ['DKB', 'Umsätze → Export → CSV'],
+    ['Comdirect', 'Umsätze → Export → CSV'],
+    ['N26', 'Web-App → Kontoauszüge → CSV herunterladen'],
+    ['Banken ohne CSV-Export', 'Kontoauszug als PDF herunterladen und hier auswählen – die Buchungen werden aus dem PDF gelesen'],
+  ];
+  return html`
+    <${Sheet} title="Umsätze exportieren" close=${() => close()} cancelLabel="Fertig">
+      <${Section} footer="Am Smartphone: Datei in „Dateien“ bzw. „Downloads“ speichern und hier auswählen. Andere Banken funktionieren meist auch, solange die Datei Spalten für Datum und Betrag hat.">
+        ${banks.map(([bank, how]) => html`<div class="row stack"><b>${bank}</b><span class="muted small">${how}</span></div>`)}
+      <//>
+    <//>`;
+}
+
+// ---------- Budgets ----------
+
+export function Budgets() {
+  const [month, setMonth] = useState(monthKey(today()));
+  const spent = (cat) => -sum(state.transactions.filter((t) => isIncluded(t) && t.category === cat && t.amount < 0 && t.date.startsWith(month)).map((t) => t.amount));
+  const { y, m, d } = parts(today());
+  const progress = month === monthKey(today()) ? d / daysInMonth(y, m) : 1;
+  const totalLimit = sum(state.budgets.map((b) => b.limit));
+  const totalSpent = sum(state.budgets.map((b) => spent(b.category)));
+
+  const row = (title, cat, s, limit, onClick) => {
+    const ratio = limit > 0 ? s / limit : 0;
+    const color = ratio > 1 ? 'var(--red)' : ratio > progress + 0.1 ? 'var(--orange)' : 'var(--green)';
+    const content = html`
+      <span class="grow stack">
+        <span class="split">${cat ? html`<span class="inline"><${CategoryIcon} id=${cat} size=${26} /> ${title}</span>` : title}<span class="num small">${euro(s)} / ${euro(limit)}</span></span>
+        <${ProgressBar} ratio=${ratio} marker=${progress} color=${color} />
+        <span class=${limit - s >= 0 ? 'muted small' : 'negative small'}>${limit - s >= 0 ? `Noch ${euro(limit - s)} übrig` : `${euro(s - limit)} überschritten`}</span>
+      </span>`;
+    return onClick ? html`<${Row} onClick=${onClick} chevron=${false}>${content}<//>` : html`<div class="row">${content}</div>`;
+  };
+
+  return html`
+    <${Page} title="Budgets" backTo="" actions=${html`<button class="icon-btn" aria-label="Budget anlegen" onClick=${() => openSheet(BudgetEditor, { spent })}>＋</button>`}>
+      <${Section}><${MonthPicker} month=${month} onChange=${setMonth} /><//>
+      ${!state.budgets.length ? html`
+        <${Empty} icon="🎯" title="Keine Budgets" text="Lege monatliche Limits für Kategorien fest, z. B. 400 € für Lebensmittel.">
+          <button class="btn primary" onClick=${() => openSheet(BudgetEditor, { spent })}>Budget anlegen</button>
+        <//>` : html`
+        <${Section} header="Gesamt">${row('Alle Budgets', null, totalSpent, totalLimit)}<//>
+        <${Section} header="Kategorien">
+          ${state.budgets.map((b) => row(category(b.category).name, b.category, spent(b.category), b.limit, () => openSheet(BudgetEditor, { budget: b, spent })))}
+        <//>`}
+    <//>`;
+}
+
+function BudgetEditor({ close, budget, spent }) {
+  const used = new Set(state.budgets.map((b) => b.category));
+  const options = CATEGORIES.filter((c) => !c.income && c.id !== 'umbuchung' && (budget?.category === c.id || !used.has(c.id)));
+  const [cat, setCat] = useState(budget?.category || options[0]?.id);
+  const [limit, setLimit] = useState(budget?.limit ?? null);
+  const saveIt = () => {
+    if (budget && budget.category !== cat) deleteBudget(budget);
+    save('budgets', { category: cat, limit: Math.abs(limit || 0) });
+    close(true);
+  };
+  const remove = () => { deleteBudget(budget); close(true); };
+  return html`
+    <${Sheet} title=${budget ? 'Budget bearbeiten' : 'Neues Budget'} close=${() => close()} onSave=${saveIt} saveDisabled=${!cat || !limit}>
+      <${Section} footer=${cat ? `Diesen Monat bisher ausgegeben: ${euro(spent(cat))}` : null}>
+        <${Select} label="Kategorie" value=${cat} onChange=${setCat} options=${options.map((c) => ({ value: c.id, label: `${c.icon} ${c.name}` }))} />
+        <${AmountInput} label="Limit pro Monat" value=${limit} onChange=${setLimit} />
+      <//>
+      ${budget && html`<${Section}><${Row} onClick=${remove} chevron=${false}><span class="grow danger">Budget löschen</span><//><//>`}
+    <//>`;
+}

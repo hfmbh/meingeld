@@ -1,0 +1,467 @@
+// Datenhaltung: alles liegt im Browser (IndexedDB). Es gibt keinen Server.
+// Bis auf Belegbilder wird alles beim Start in den Speicher geladen; Änderungen werden sofort gespeichert.
+
+import { categorize } from './logic/categorizer.js';
+import { normalizedKey } from './logic/detector.js';
+import { bestContractForPayment, bestContractForReceipt, bestPaymentForReceipt } from './logic/matcher.js';
+import { evaluate } from './logic/terms.js';
+import { interval } from './logic/categories.js';
+import { addDays, sum, today, uid } from './util.js';
+import { step } from './logic/detector.js';
+
+const DB_NAME = 'meingeld';
+const DB_VERSION = 1;
+const STORES = ['accounts', 'transactions', 'rules', 'budgets', 'contracts', 'receipts', 'pages', 'settings'];
+const KEYS = { accounts: 'id', transactions: 'id', rules: 'key', budgets: 'category', contracts: 'id', receipts: 'id', pages: 'id', settings: 'key' };
+
+let db = null;
+
+export const state = {
+  accounts: [],
+  transactions: [],
+  rules: [],
+  budgets: [],
+  contracts: [],
+  receipts: [],
+  settings: {},
+  ready: false,
+};
+
+// ---------- Beobachter ----------
+
+const listeners = new Set();
+let version = 0;
+export const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+export const getVersion = () => version;
+function notify() {
+  version++;
+  for (const fn of listeners) fn(version);
+}
+
+// ---------- IndexedDB ----------
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const d = request.result;
+      for (const name of STORES) {
+        if (!d.objectStoreNames.contains(name)) {
+          const store = d.createObjectStore(name, { keyPath: KEYS[name] });
+          if (name === 'pages') store.createIndex('receiptId', 'receiptId');
+        }
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function tx(storeNames, mode, fn) {
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(storeNames, mode);
+    const result = fn(t);
+    t.oncomplete = () => resolve(result);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error);
+  });
+}
+
+const getAll = (name) => new Promise((resolve, reject) => {
+  const r = db.transaction(name).objectStore(name).getAll();
+  r.onsuccess = () => resolve(r.result);
+  r.onerror = () => reject(r.error);
+});
+
+/** Objekte speichern (put). `changes` = { storeName: [obj, ...] } */
+function persist(changes) {
+  const names = Object.keys(changes).filter((n) => changes[n].length);
+  if (!names.length) return Promise.resolve();
+  return tx(names, 'readwrite', (t) => {
+    for (const n of names) for (const obj of changes[n]) t.objectStore(n).put(obj);
+  }).catch((e) => console.error('Speichern fehlgeschlagen', e));
+}
+
+function remove(changes) {
+  const names = Object.keys(changes).filter((n) => changes[n].length);
+  if (!names.length) return Promise.resolve();
+  return tx(names, 'readwrite', (t) => {
+    for (const n of names) for (const key of changes[n]) t.objectStore(n).delete(key);
+  }).catch((e) => console.error('Löschen fehlgeschlagen', e));
+}
+
+export async function init() {
+  db = await openDB();
+  for (const name of ['accounts', 'transactions', 'rules', 'budgets', 'contracts', 'receipts']) {
+    state[name] = await getAll(name);
+  }
+  state.settings = Object.fromEntries((await getAll('settings')).map((s) => [s.key, s.value]));
+  state.ready = true;
+  // Browser bitten, die Daten nicht automatisch zu löschen
+  try { if (navigator.storage?.persist) state.persisted = await navigator.storage.persist(); } catch { /* egal */ }
+  notify();
+}
+
+// ---------- Lesen ----------
+
+export const accountById = (id) => state.accounts.find((a) => a.id === id);
+export const contractById = (id) => state.contracts.find((c) => c.id === id);
+export const transactionById = (id) => state.transactions.find((t) => t.id === id);
+export const receiptById = (id) => state.receipts.find((r) => r.id === id);
+
+export const isIncluded = (t) => accountById(t.accountId)?.included !== false;
+export const balance = (account) => account.openingBalance + sum(state.transactions.filter((t) => t.accountId === account.id).map((t) => t.amount));
+export const transactionsOfContract = (id) => state.transactions.filter((t) => t.contractId === id).sort((a, b) => (a.date < b.date ? 1 : -1));
+export const receiptsOfContract = (id) => state.receipts.filter((r) => r.contractId === id);
+export const receiptsOfTransaction = (id) => state.receipts.filter((r) => r.transactionId === id);
+
+export function pagesOf(receiptId) {
+  return new Promise((resolve, reject) => {
+    const r = db.transaction('pages').objectStore('pages').index('receiptId').getAll(receiptId);
+    r.onsuccess = () => resolve(r.result.sort((a, b) => a.index - b.index));
+    r.onerror = () => reject(r.error);
+  });
+}
+
+export function setting(key, fallback = null) {
+  return key in state.settings ? state.settings[key] : fallback;
+}
+
+export function setSetting(key, value) {
+  state.settings[key] = value;
+  persist({ settings: [{ key, value }] });
+  notify();
+}
+
+// ---------- Verträge: berechnete Werte ----------
+
+export const contractMonthly = (c) => c.amount * interval(c.interval).monthlyFactor;
+export const contractTerms = (c) => evaluate(c);
+export const contractActive = (c) => !c.endDate || c.endDate >= today();
+export const isUtilityContract = (c) => c.category === 'nebenkosten' || !!c.utilityKind;
+export const contractKeywords = (c) => String(c.keywords || '').split(',').map((s) => s.trim()).filter(Boolean);
+export const contractMatchInfo = (c) => ({ ...c, keywords: contractKeywords(c) });
+
+export function nextPayment(c) {
+  if (!contractActive(c)) return null;
+  // Mit Tilgungsplan: nächster Termin laut Plan
+  if (c.schedule?.length) return c.schedule.find((r) => r.date > today())?.date || null;
+  const payments = transactionsOfContract(c.id);
+  // Reguläre Zahlung (ähnlicher Betrag) als Basis, nicht z. B. eine Nachzahlung
+  const regular = payments.find((t) => c.amount > 0 && Math.abs(Math.abs(t.amount) - c.amount) / c.amount <= 0.15) || payments[0];
+  const base = regular?.date || c.startDate;
+  if (!base) return null;
+  const iv = interval(c.interval);
+  let next = step(base, iv);
+  let guard = 0;
+  while (next < today() && guard++ < 1000) next = step(next, iv);
+  if (c.endDate && next > c.endDate) return null;
+  return next;
+}
+
+export const receiptMatchInfo = (r) => ({
+  text: r.text || '', issuer: r.issuer, amount: r.amount, date: r.documentDate, dueDate: r.dueDate,
+  invoiceNumber: r.invoiceNumber, contractNumber: r.contractNumber, customerNumber: r.customerNumber, iban: r.iban,
+  mandateReference: r.mandateReference,
+  loanTotal: r.loan?.total ?? null, loanInstallment: r.loan?.installment ?? null,
+  category: r.category ?? null, utilityKind: r.utilityKind ?? null,
+});
+
+// ---------- Ändern ----------
+
+const collection = { accounts: 'accounts', transactions: 'transactions', contracts: 'contracts', receipts: 'receipts', budgets: 'budgets', rules: 'rules' };
+
+/** Objekt anlegen oder ersetzen (nach Schlüssel). */
+export function save(name, obj, { silent = false } = {}) {
+  const key = KEYS[name];
+  const list = state[collection[name]];
+  const index = list.findIndex((x) => x[key] === obj[key]);
+  if (index >= 0) list[index] = obj; else list.push(obj);
+  persist({ [name]: [obj] });
+  if (!silent) notify();
+  return obj;
+}
+
+export function saveMany(name, objs) {
+  const key = KEYS[name];
+  const list = state[collection[name]];
+  const indexByKey = new Map(list.map((x, i) => [x[key], i]));
+  for (const obj of objs) {
+    const i = indexByKey.get(obj[key]);
+    if (i !== undefined) list[i] = obj; else { indexByKey.set(obj[key], list.length); list.push(obj); }
+  }
+  persist({ [name]: objs });
+  notify();
+}
+
+export function update(name, obj, patch) {
+  Object.assign(obj, patch);
+  return save(name, obj);
+}
+
+export async function deleteReceipt(receipt) {
+  const pages = await pagesOf(receipt.id);
+  state.receipts = state.receipts.filter((r) => r.id !== receipt.id);
+  await remove({ receipts: [receipt.id], pages: pages.map((p) => p.id) });
+  notify();
+}
+
+export function deleteContract(contract) {
+  const changedTx = state.transactions.filter((t) => t.contractId === contract.id);
+  for (const t of changedTx) { t.contractId = null; t.contractManual = false; }
+  const changedReceipts = state.receipts.filter((r) => r.contractId === contract.id);
+  for (const r of changedReceipts) r.contractId = null;
+  state.contracts = state.contracts.filter((c) => c.id !== contract.id);
+  persist({ transactions: changedTx, receipts: changedReceipts });
+  remove({ contracts: [contract.id] });
+  notify();
+}
+
+export function deleteTransaction(t) {
+  const changedReceipts = state.receipts.filter((r) => r.transactionId === t.id);
+  for (const r of changedReceipts) r.transactionId = null;
+  state.transactions = state.transactions.filter((x) => x.id !== t.id);
+  persist({ receipts: changedReceipts });
+  remove({ transactions: [t.id] });
+  notify();
+}
+
+export function deleteAccount(account) {
+  const ids = new Set(state.transactions.filter((t) => t.accountId === account.id).map((t) => t.id));
+  const changedReceipts = state.receipts.filter((r) => ids.has(r.transactionId));
+  for (const r of changedReceipts) r.transactionId = null;
+  state.transactions = state.transactions.filter((t) => !ids.has(t.id));
+  state.accounts = state.accounts.filter((a) => a.id !== account.id);
+  persist({ receipts: changedReceipts });
+  remove({ transactions: [...ids], accounts: [account.id] });
+  notify();
+}
+
+export function deleteBudget(budget) {
+  state.budgets = state.budgets.filter((b) => b.category !== budget.category);
+  remove({ budgets: [budget.category] });
+  notify();
+}
+
+export async function deleteEverything() {
+  await tx(STORES, 'readwrite', (t) => { for (const n of STORES) t.objectStore(n).clear(); });
+  for (const n of ['accounts', 'transactions', 'rules', 'budgets', 'contracts', 'receipts']) state[n] = [];
+  state.settings = {};
+  notify();
+}
+
+// ---------- Konten & Umsätze ----------
+
+export function newAccount({ name, kind, iban, currentBalance }) {
+  return save('accounts', { id: uid(), name, kind, iban: iban || null, openingBalance: currentBalance || 0, included: true, createdAt: new Date().toISOString() });
+}
+
+export function setCurrentBalance(account, value) {
+  const txSum = sum(state.transactions.filter((t) => t.accountId === account.id).map((t) => t.amount));
+  update('accounts', account, { openingBalance: value - txSum });
+}
+
+export const learnedRules = () => Object.fromEntries(state.rules.map((r) => [r.key, r.category]));
+
+export function saveTransaction(data, existing = null) {
+  const t = existing || { id: uid(), manual: true, categoryManual: false, contractId: null, contractManual: false, note: null, counterpartyIban: null };
+  Object.assign(t, data);
+  save('transactions', t);
+  autoAssign();
+  return t;
+}
+
+/** CSV-Zeilen importieren; vorhandene (gleicher Inhalt) werden übersprungen. */
+export function importRows(rows, account, keepBalance) {
+  const existing = new Set(state.transactions.filter((t) => t.accountId === account.id).map((t) => t.id));
+  const rules = learnedRules();
+  const added = [];
+  const enriched = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const id = `${account.id}:${row.key}`;
+    if (existing.has(id)) {
+      skipped++;
+      // Ältere Importe um Mandatsreferenz/Gläubiger-ID ergänzen
+      const old = row.reference ? transactionById(id) : null;
+      if (old && !old.reference) { old.reference = row.reference; enriched.push(old); }
+      continue;
+    }
+    added.push({
+      id, accountId: account.id, date: row.date, amount: row.amount, counterparty: row.counterparty, counterpartyIban: row.counterpartyIban, reference: row.reference || null,
+      purpose: row.purpose, category: row.category || categorize(row.counterparty, row.purpose, row.amount, rules), categoryManual: false, manual: false,
+      note: null, contractId: null, contractManual: false,
+    });
+  }
+  if (added.length) saveMany('transactions', added);
+  if (enriched.length) persist({ transactions: enriched });
+  // Ältere Umsätze nachgeladen? Dann soll der aktuelle Kontostand gleich bleiben.
+  if (keepBalance && added.length) update('accounts', account, { openingBalance: account.openingBalance - sum(added.map((t) => t.amount)) });
+  const assigned = autoAssign();
+  return { added: added.length, skipped, assigned };
+}
+
+/** Kategorie für einen Empfänger merken und auf alle nicht manuell gesetzten Umsätze anwenden. */
+export function rememberCategory(category, t) {
+  const key = normalizedKey(t.counterparty, t.purpose);
+  if (!key) return;
+  save('rules', { key, category }, { silent: true });
+  const changed = state.transactions.filter((x) => !x.categoryManual && normalizedKey(x.counterparty, x.purpose) === key);
+  for (const x of changed) x.category = category;
+  persist({ transactions: changed });
+  notify();
+}
+
+// ---------- Automatische Zuordnung ----------
+
+/**
+ * Ordnet Umsätze ohne Vertrag passenden Verträgen zu und verknüpft Belege mit Vertrag und Umsatz.
+ * Vom Nutzer gesetzte Zuordnungen werden nie überschrieben.
+ */
+export function autoAssign() {
+  const contracts = state.contracts.map(contractMatchInfo);
+  const changedTx = new Set();
+  const changedReceipts = new Set();
+
+  // Automatische Zuordnungen werden jedes Mal neu bewertet (z. B. wenn ein zweiter Vertrag beim selben Anbieter dazukommt).
+  // Vom Nutzer gesetzte Zuordnungen (contractManual) bleiben unangetastet.
+  const receiptLinked = new Map(state.receipts.filter((r) => r.transactionId && r.contractId).map((r) => [r.transactionId, r.contractId]));
+  for (const t of state.transactions) {
+    if (t.contractManual) continue;
+    const m = contracts.length ? bestContractForPayment(t, contracts) : null;
+    const next = m?.id || receiptLinked.get(t.id) || null;
+    if ((t.contractId || null) !== next) { t.contractId = next; changedTx.add(t); }
+  }
+  for (const r of state.receipts) {
+    if (r.assignmentManual) continue;
+    const info = receiptMatchInfo(r);
+    if (!r.contractId && contracts.length) {
+      const m = bestContractForReceipt(info, contracts);
+      if (m) { r.contractId = m.id; changedReceipts.add(r); }
+    }
+    if (!r.transactionId) {
+      const contract = r.contractId ? contracts.find((c) => c.id === r.contractId) : null;
+      const ids = new Set(r.contractId ? state.transactions.filter((t) => t.contractId === r.contractId).map((t) => t.id) : []);
+      const m = bestPaymentForReceipt(info, state.transactions, contract, ids);
+      if (m) { r.transactionId = m.id; changedReceipts.add(r); }
+    }
+    if (r.transactionId && r.contractId) {
+      const t = transactionById(r.transactionId);
+      if (t && !t.contractId && !t.contractManual) { t.contractId = r.contractId; changedTx.add(t); }
+    }
+  }
+  if (changedTx.size || changedReceipts.size) {
+    persist({ transactions: [...changedTx], receipts: [...changedReceipts] });
+    notify();
+  }
+  return { transactions: changedTx.size, receipts: changedReceipts.size };
+}
+
+// ---------- Verträge ----------
+
+/** Übernimmt die Mandatsreferenz/Gläubiger-ID aus von Hand zugeordneten Lastschriften in den Vertrag. */
+function learnFromPayments(contract, payments) {
+  if (contract.mandateReference) return;
+  for (const t of payments) {
+    const mandate = String(t.reference || '').replace(/\b[A-Z]{2}\d{2}ZZZ\d{6,11}\b/g, ' ').trim();
+    const creditor = /\b[A-Z]{2}\d{2}ZZZ\d{6,11}\b/.exec(t.reference || '')?.[0];
+    if (mandate) {
+      contract.mandateReference = mandate;
+      if (!contract.creditorId && creditor) contract.creditorId = creditor;
+      persist({ contracts: [contract] });
+      return;
+    }
+  }
+}
+
+/** Zahlung von Hand einem Vertrag zuordnen (oder mit null lösen). Lernt die Mandatsreferenz und ordnet danach neu zu. */
+export function assignContractManually(t, contractId) {
+  t.contractId = contractId;
+  t.contractManual = true;
+  persist({ transactions: [t] });
+  const contract = contractId ? contractById(contractId) : null;
+  if (contract) learnFromPayments(contract, [t]);
+  autoAssign();
+  notify();
+}
+
+export function saveContract(data, existing = null, paymentIds = []) {
+  const c = existing || { id: uid(), createdAt: new Date().toISOString() };
+  Object.assign(c, data);
+  save('contracts', c);
+  if (paymentIds.length) {
+    const ids = new Set(paymentIds);
+    // Vom Nutzer ausgewählte Zahlungen (Vorschlag übernommen / „Als Vertrag anlegen“) gelten als manuell zugeordnet
+    const changed = state.transactions.filter((t) => ids.has(t.id) && !t.contractManual);
+    for (const t of changed) { t.contractId = c.id; t.contractManual = true; }
+    learnFromPayments(c, changed);
+    persist({ transactions: changed });
+  }
+  autoAssign();
+  notify();
+  return c;
+}
+
+// ---------- Belege ----------
+
+export async function saveReceipt(receipt, pageBlobs = []) {
+  save('receipts', receipt, { silent: true });
+  if (pageBlobs.length) {
+    await persist({ pages: pageBlobs.map((blob, index) => ({ id: uid(), receiptId: receipt.id, index, blob, type: blob.type === 'application/pdf' ? 'pdf' : 'image' })) });
+  }
+  if (receipt.transactionId && receipt.contractId) {
+    const t = transactionById(receipt.transactionId);
+    if (t && !t.contractId) { t.contractId = receipt.contractId; persist({ transactions: [t] }); }
+  }
+  autoAssign();
+  notify();
+  return receipt;
+}
+
+// ---------- Backup ----------
+
+const blobToDataURL = (blob) => new Promise((resolve) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.readAsDataURL(blob);
+});
+
+export async function exportBackup() {
+  const pages = await getAll('pages');
+  const data = {
+    app: 'MeinGeld', format: 1, exportedAt: new Date().toISOString(),
+    accounts: state.accounts, transactions: state.transactions, rules: state.rules, budgets: state.budgets,
+    contracts: state.contracts, receipts: state.receipts,
+    settings: Object.entries(state.settings).map(([key, value]) => ({ key, value })),
+    pages: await Promise.all(pages.map(async (p) => ({ id: p.id, receiptId: p.receiptId, index: p.index, type: p.type, data: await blobToDataURL(p.blob) }))),
+  };
+  return new Blob([JSON.stringify(data)], { type: 'application/json' });
+}
+
+export async function importBackup(text) {
+  const data = JSON.parse(text);
+  if (data.app !== 'MeinGeld') throw new Error('Das ist keine MeinGeld-Sicherung.');
+  await deleteEverything();
+  const pages = await Promise.all((data.pages || []).map(async (p) => ({
+    id: p.id, receiptId: p.receiptId, index: p.index, type: p.type, blob: await (await fetch(p.data)).blob(),
+  })));
+  const changes = {
+    accounts: data.accounts || [], transactions: data.transactions || [], rules: data.rules || [], budgets: data.budgets || [],
+    contracts: data.contracts || [], receipts: data.receipts || [], settings: data.settings || [], pages,
+  };
+  await persist(changes);
+  for (const n of ['accounts', 'transactions', 'rules', 'budgets', 'contracts', 'receipts']) state[n] = changes[n];
+  state.settings = Object.fromEntries(changes.settings.map((s) => [s.key, s.value]));
+  setSetting('lastBackup', today());
+  notify();
+}
+
+export function upcomingDeadlines(days = 60) {
+  const now = today();
+  const limit = addDays(now, days);
+  return state.contracts
+    .filter(contractActive)
+    .map((c) => ({ contract: c, terms: contractTerms(c) }))
+    .filter(({ terms }) => terms.cancelBy && terms.cancelBy >= addDays(now, -1) && terms.cancelBy <= limit)
+    .sort((a, b) => (a.terms.cancelBy < b.terms.cancelBy ? -1 : 1));
+}
