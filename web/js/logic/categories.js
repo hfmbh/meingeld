@@ -45,6 +45,7 @@ export const UTILITY_KINDS = [
   { id: 'heizoel', name: 'Heizöl / Pellets', icon: '🛢️' },
   { id: 'wasser', name: 'Wasser & Abwasser', icon: '💧' },
   { id: 'muell', name: 'Müllabfuhr', icon: '🗑️' },
+  { id: 'strassenreinigung', name: 'Straßenreinigung', icon: '🧹' },
   { id: 'grundsteuer', name: 'Grundsteuer / Grundbesitzabgaben', icon: '🏛️' },
   { id: 'hausgeld', name: 'Hausgeld', icon: '🏢' },
   { id: 'betriebskosten', name: 'Betriebskosten (Vermieter)', icon: '🏠' },

@@ -1,6 +1,6 @@
 import { html, useEffect, useMemo, useState } from '../lib.js';
 import { Chip, Empty, Labeled, Page, Row, Section, Segmented, Select, Sheet, TextInput, AmountInput, DateInput, Toggle } from '../components.js';
-import { CATEGORIES, RECEIPT_KINDS, UTILITY_KINDS, category, receiptKind, utilityKind } from '../logic/categories.js';
+import { CATEGORIES, INTERVALS, RECEIPT_KINDS, UTILITY_KINDS, category, interval, receiptKind, utilityKind } from '../logic/categories.js';
 import { parseInvoice } from '../logic/invoice.js';
 import { bestContractForReceipt, bestPaymentForReceipt, scoreReceiptPayment } from '../logic/matcher.js';
 import { canvasToBlob, loadImage, loadPdf, recognize, thumbnail } from '../ocr.js';
@@ -134,7 +134,8 @@ function ReceiptFields({ d, set }) {
       <${Section} header="Abrechnung">
         <${DateInput} label="Zeitraum von" value=${d.periodStart} onChange=${(v) => set({ periodStart: v })} />
         <${DateInput} label="Zeitraum bis" value=${d.periodEnd} onChange=${(v) => set({ periodEnd: v })} />
-        <${AmountInput} label="Neuer Abschlag / Monat" value=${d.newInstallment} onChange=${(v) => set({ newInstallment: v })} />
+        <${AmountInput} label="Abschlag / Rate" value=${d.newInstallment} onChange=${(v) => set({ newInstallment: v })} />
+        <${Select} label="Rhythmus" value=${d.installmentInterval || 'monthly'} onChange=${(v) => set({ installmentInterval: v })} options=${INTERVALS.map((i) => ({ value: i.id, label: i.name }))} />
       <//>`}
     <${Section} header="Einordnung">
       <${Select} label="Kategorie" value=${d.category} allowNone onChange=${(v) => set({ category: v })} options=${CATEGORIES.map((c) => ({ value: c.id, label: `${c.icon} ${c.name}` }))} />
@@ -161,7 +162,7 @@ const txLabel = (t) => (t ? `${transactionTitle(t)}, ${fmtDate(t.date)}, ${euro(
 
 const blankDraft = {
   title: '', issuer: '', kind: 'invoice', amount: null, documentDate: null, dueDate: null, invoiceNumber: '', contractNumber: '',
-  customerNumber: '', iban: '', mandateReference: '', creditorId: '', loan: null, periodStart: null, periodEnd: null, newInstallment: null, category: null, utilityKind: null, note: '', text: '',
+  customerNumber: '', iban: '', mandateReference: '', creditorId: '', loan: null, periodStart: null, periodEnd: null, newInstallment: null, installmentInterval: null, category: null, utilityKind: null, note: '', text: '',
 };
 
 export function ReceiptReview({ close, files, preset = {} }) {
@@ -286,7 +287,23 @@ export function ReceiptReview({ close, files, preset = {} }) {
   const contract = contractId ? contractById(contractId) : null;
   // Neuer Abschlag nur für Nebenkosten-/Wohnverträge – nie für Kredite oder andere Vertragsarten
   const installmentFits = contract && contract.category !== 'kredite' && (contract.category === 'nebenkosten' || contract.category === 'wohnen' || contract.utilityKind);
-  const showInstallment = installmentFits && d.kind === 'annualStatement' && d.newInstallment > 0 && Math.abs(d.newInstallment - contract.amount) > 0.009;
+  // Jahresabrechnung mit neuem Abschlag oder Bescheid mit Ratenplan (z. B. Grundsteuer nach Hebesatzänderung)
+  const planned = d.kind === 'annualStatement' || !!d.installmentInterval;
+  // Mehrere Gebührenarten mit gemeinsamer Abbuchung (z. B. Straßenreinigung, Niederschlagswasser, Abfall auf einem Abrechnungskonto):
+  // Betrag = Summe der neuesten Rate je Gebührenart
+  const combinedAmount = (() => {
+    if (!installmentFits || !planned || !(d.newInstallment > 0) || !d.utilityKind) return null;
+    const latest = new Map();
+    const all = state.receipts.filter((r) => r.contractId === contract.id && r.newInstallment > 0 && r.utilityKind && (r.installmentInterval || r.kind === 'annualStatement'));
+    for (const r of [...all, { utilityKind: d.utilityKind, documentDate: d.documentDate || '9999', newInstallment: d.newInstallment }]) {
+      const prev = latest.get(r.utilityKind);
+      if (!prev || (r.documentDate || '') >= (prev.documentDate || '')) latest.set(r.utilityKind, r);
+    }
+    if (latest.size < 2) return null;
+    return Math.round([...latest.values()].reduce((a, r) => a + r.newInstallment, 0) * 100) / 100;
+  })();
+  const targetAmount = combinedAmount ?? d.newInstallment;
+  const showInstallment = installmentFits && planned && targetAmount > 0 && Math.abs(targetAmount - contract.amount) > 0.009;
 
   const save = async () => {
     setSaving(true);
@@ -299,13 +316,13 @@ export function ReceiptReview({ close, files, preset = {} }) {
       id: uid(), createdAt: new Date().toISOString(), title: trim(d.title) || suggestedTitle(d), issuer: trim(d.issuer), kind: d.kind,
       amount: d.amount ?? null, documentDate: d.documentDate, dueDate: d.dueDate, invoiceNumber: trim(d.invoiceNumber),
       contractNumber: trim(d.contractNumber), customerNumber: trim(d.customerNumber), iban: trim(d.iban)?.replace(/\s/g, '') || null,
-      periodStart: d.periodStart, periodEnd: d.periodEnd, newInstallment: d.newInstallment ?? null, category: d.category,
+      periodStart: d.periodStart, periodEnd: d.periodEnd, newInstallment: d.newInstallment ?? null, installmentInterval: d.installmentInterval || null, category: d.category,
       utilityKind: d.utilityKind, note: trim(d.note), text: d.text, thumb: canvases[0] ? await thumbnail(canvases[0]) : null,
       contractId, transactionId, assignmentManual: touched,
       mandateReference: trim(d.mandateReference), creditorId: trim(d.creditorId), loan: d.loan || null,
     };
     await saveReceipt(receipt, blobs);
-    if (showInstallment && updateInstallment) update('contracts', contract, { amount: d.newInstallment, interval: 'monthly' });
+    if (showInstallment && updateInstallment) update('contracts', contract, { amount: targetAmount, interval: d.installmentInterval || contract.interval || 'monthly' });
     if (contract && d.loan && applyLoan) applyLoanToContract(contract, d.loan, receipt);
     toast('Beleg gespeichert');
     close(receipt.id);
@@ -322,7 +339,7 @@ export function ReceiptReview({ close, files, preset = {} }) {
           <${AssignmentRow} icon="📄" title="Vertrag" value=${contract?.name} reasons=${contractReasons} onClick=${chooseContract} />
           ${!contract && html`<${Row} onClick=${newContract} chevron=${false}><span class="grow link-text">＋ Neuen Vertrag aus diesem Beleg anlegen</span><//>`}
           <${AssignmentRow} icon="🔁" title="Zahlung" value=${txLabel(transactionById(transactionId))} reasons=${txReasons} onClick=${chooseTransaction} />
-          ${showInstallment && html`<${Toggle} label=${`Abschlag im Vertrag auf ${euro(d.newInstallment)} ändern`} checked=${updateInstallment} onChange=${setUpdateInstallment} />`}
+          ${showInstallment && html`<${Toggle} label=${combinedAmount ? `Betrag im Vertrag auf ${euro(targetAmount)} ändern (Summe der Bescheide)` : `Abschlag im Vertrag auf ${euro(d.newInstallment)} ändern`} checked=${updateInstallment} onChange=${setUpdateInstallment} />`}
           ${contract && d.loan && html`<${Toggle} label=${d.loan.schedule ? 'Tilgungsplan und Kreditdaten in den Vertrag übernehmen' : 'Kreditdaten in den Vertrag übernehmen'} checked=${applyLoan} onChange=${setApplyLoan} />`}
         <//>
         ${d.loan && html`<${LoanInfo} loan=${d.loan} />`}
@@ -361,7 +378,7 @@ function contractPrefill(d) {
   const u = utilityKind(d.utilityKind);
   return {
     name: u?.name || d.issuer || d.title || '', provider: d.issuer || null, category: d.category || 'sonstiges',
-    amount: d.newInstallment || Math.abs(d.amount || 0) || null, interval: 'monthly',
+    amount: d.newInstallment || Math.abs(d.amount || 0) || null, interval: d.installmentInterval || 'monthly',
     contractNumber: d.contractNumber || null, customerNumber: d.customerNumber || null, iban: d.iban || null, utilityKind: d.utilityKind || null,
     mandateReference: d.mandateReference || null, creditorId: d.creditorId || null, startDate: d.contractStart || null,
   };
@@ -461,7 +478,7 @@ export function ReceiptDetail({ id }) {
         ${r.documentDate && html`<${Labeled} label="Belegdatum" value=${fmtDateLong(r.documentDate)} />`}
         ${r.dueDate && html`<${Labeled} label="Fällig" value=${fmtDateLong(r.dueDate)} />`}
         ${r.periodStart && r.periodEnd && html`<${Labeled} label="Zeitraum" value=${`${fmtDate(r.periodStart)} – ${fmtDate(r.periodEnd)}`} />`}
-        ${r.newInstallment && html`<${Labeled} label="Neuer Abschlag" value=${euro(r.newInstallment)} />`}
+        ${r.newInstallment && html`<${Labeled} label="Abschlag / Rate" value=${`${euro(r.newInstallment)} ${interval(r.installmentInterval || 'monthly').name}`} />`}
         ${r.category && html`<${Labeled} label="Kategorie" value=${category(r.category).name} />`}
         ${r.utilityKind && html`<${Labeled} label="Nebenkostenart" value=${utilityKind(r.utilityKind)?.name} />`}
       <//>
@@ -493,7 +510,7 @@ export function ReceiptEdit({ close, receipt }) {
       documentDate: d.documentDate, dueDate: d.dueDate, invoiceNumber: trim(d.invoiceNumber), contractNumber: trim(d.contractNumber),
       customerNumber: trim(d.customerNumber), iban: trim(d.iban), periodStart: d.periodStart, periodEnd: d.periodEnd,
       mandateReference: trim(d.mandateReference), creditorId: trim(d.creditorId),
-      newInstallment: d.newInstallment ?? null, category: d.category, utilityKind: d.utilityKind, note: trim(d.note),
+      newInstallment: d.newInstallment ?? null, installmentInterval: d.installmentInterval || null, category: d.category, utilityKind: d.utilityKind, note: trim(d.note),
     });
     autoAssign();
     close(true);

@@ -13,6 +13,7 @@ const UTILITY_RULES = [
   ['fernwaerme', ['fernwärme', 'fernwaerme', 'nahwärme', 'wärmelieferung']],
   ['gas', ['erdgas', 'gaslieferung', 'gasverbrauch', 'gasabschlag', 'gas']],
   ['strom', ['strom', 'stromlieferung', 'stromverbrauch', 'kwh']],
+  ['strassenreinigung', ['straßenreinigung', 'strassenreinigung', 'straßenreinigungsgebühr', 'winterdienst']],
   ['wasser', ['trinkwasser', 'wasserversorgung', 'abwasser', 'schmutzwasser', 'niederschlagswasser', 'wasserverbrauch', 'wasser']],
   ['muell', ['müllabfuhr', 'abfallgebühr', 'abfallwirtschaft', 'abfallentsorgung', 'restmüll', 'muellabfuhr']],
   ['grundsteuer', ['grundsteuer', 'grundbesitzabgaben']],
@@ -51,10 +52,14 @@ export function mergeIntoLines(fragments) {
 export function detectKind(folded) {
   const has = (list) => list.some((w) => folded.includes(w));
   // Begrüßungsschreiben / Vertragsbestätigung mit Abschlagsplan (ohne Abrechnungsergebnis)
-  const settled = has(['ihr guthaben', 'nachzahlung', 'abrechnungszeitraum', 'restbetrag']);
+  // "für den kommenden Abrechnungszeitraum" ist kein Abrechnungsergebnis
+  const settled = has(['ihr guthaben', 'nachzahlung', 'restbetrag', 'geleisteter vorauszahlungen', 'geleistete vorauszahlungen'])
+    || folded.replace(/kommenden\s+abrechnungszeitraum/g, '').includes('abrechnungszeitraum');
   if (!settled && has(['wir beliefern sie', 'herzlich willkommen', 'willkommen bei', 'vertragsbestatigung', 'auftragsbestatigung', 'lieferbeginn', 'ihr abschlag im uberblick', 'abschlagsplan'])) return 'contract';
   // Abrechnung mit Zeitraum und Ergebnis (Guthaben/Nachzahlung) = Jahres-/Verbrauchsabrechnung
   if (folded.includes('abrechnungszeitraum') && has(['ihr guthaben', 'nachzahlung', 'restbetrag', 'abschlagszahlungen'])) return 'annualStatement';
+  // Gebührenbescheid mit Verrechnung der Vorauszahlungen (z. B. Schmutzwasser) = Jahresabrechnung
+  if (has(['abzuglich geleisteter vorauszahlungen', 'geleistete vorauszahlungen', 'abzuglich vorauszahlungen'])) return 'annualStatement';
   if (has(['jahresabrechnung', 'verbrauchsabrechnung', 'nebenkostenabrechnung', 'betriebskostenabrechnung', 'heizkostenabrechnung', 'schlussrechnung', 'endabrechnung', 'jahresrechnung', 'hausgeldabrechnung'])) return 'annualStatement';
   if (has(['kreditvertrag', 'darlehensvertrag', 'ratenkredit', 'finanzierungsvertrag', 'leasingvertrag'])) return 'contract';
   if (has(['versicherungsschein', 'vertragsbestatigung', 'auftragsbestatigung', 'vertragsubersicht', 'ihr neuer vertrag', 'willkommen bei'])) return 'contract';
@@ -71,9 +76,13 @@ export const INVOICE_LABELS = [
   /beleg\s*-?\s*(?:nummer|nr\.?)/,
   /invoice\s*(?:number|no\.?)/,
   /gutschrifts?\s*-?\s*(?:nummer|nr\.?)/,
+  /bescheid\s*-?\s*(?:nummer|nr\.?)/,
 ];
 export const CONTRACT_LABELS = [
   /vertrags?\s*-?\s*konto\s*-?\s*(?:nummer|nr\.?)?/,
+  /abrechnungs\s*-?\s*konto/,
+  /vertragsgegenstand/,
+  /buchungszeichen/,
   /vertrags?\s*-?\s*(?:nummer|nr\.?)/,
   /(?:kredit|darlehens)(?:vertrags|konto)?\s*-?\s*(?:nummer|nr\.?)/,
   /anfrage\s*-?\s*(?:nummer|nr\.?)/,
@@ -102,6 +111,8 @@ export function extractValue(text) {
   if (!/\d/.test(value) || isDateToken(value)) return null;
   if (value.length < 3) return null;
   if (value.length > 30) value = value.slice(0, 30);
+  // Nur Zifferngruppen ("123 456 789 012"): eine Nummer
+  if (/^\d{1,4}(?: \d{3})+$/.test(value)) value = value.replace(/ /g, '');
   return value;
 }
 
@@ -127,6 +138,11 @@ export function findValue(labels, lines, lower) {
           const next = extractValue(lines[i + 1]);
           if (next) return next;
         }
+        // Briefkopf mit mehreren Spalten: genau eine lange Nummer (auch in Zifferngruppen) in der Folgezeile
+        if (cols.length > 1 || !rest.trim()) {
+          const groups = [...lines[i + 1].matchAll(/(?<![\d.,])\d{3,}(?: \d{3})+(?![\d.,])|(?<![\d.,])\d{6,}(?![\d.,])/g)].map((g) => g[0]);
+          if (groups.length === 1) return groups[0].replace(/ /g, '');
+        }
       }
     }
   }
@@ -151,9 +167,13 @@ export function isValidIban(raw) {
   return remainder === 1;
 }
 
+// Zeilen mit dem Konto des Kunden ("… von Ihrem Konto DE.. abgebucht") – das ist nicht die IBAN des Anbieters
+const OWN_ACCOUNT_RE = /von (?:ihrem|dem|ihren) konto|ihr(?:em)? konto|ihre bankverbindung|kontoinhaber|abgebucht|abbuchen|eingezogen|einziehen/;
+
 export function findIban(lines) {
   const re = /\b([A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30})\b/g;
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
+    if (OWN_ACCOUNT_RE.test(fold(line)) || (index > 0 && /(?:von (?:ihrem|dem) konto|vom konto)\s*$/.test(fold(lines[index - 1])))) continue;
     const upper = line.toUpperCase();
     for (const m of upper.matchAll(re)) {
       const candidate = m[1].replace(/ /g, '');
@@ -235,6 +255,89 @@ export function findNewInstallment(lines, lower) {
   return null;
 }
 
+/** Median-Abstand in Tagen zwischen Fälligkeiten -> Intervall */
+function intervalFromDates(dates) {
+  const sorted = [...new Set(dates)].sort();
+  if (sorted.length < 2) return null;
+  const gaps = sorted.slice(1).map((d, i) => (new Date(d) - new Date(sorted[i])) / 86400000).sort((a, b) => a - b);
+  const gap = gaps[Math.floor(gaps.length / 2)];
+  if (gap >= 25 && gap <= 35) return 'monthly';
+  if (gap >= 80 && gap <= 100) return 'quarterly';
+  if (gap >= 170 && gap <= 195) return 'halfYearly';
+  if (gap >= 350 && gap <= 380) return 'yearly';
+  return null;
+}
+
+const intervalFromCount = (count) => ({ 1: 'yearly', 2: 'halfYearly', 4: 'quarterly', 12: 'monthly' })[count] || (count >= 9 ? 'monthly' : null);
+
+/** Tag.Monat ohne Jahr ("15.02.") zählt als Fälligkeit */
+const DUE_DAY_RE = /(?<![\d,])\d{1,2}\.\d{1,2}\.(?:\d{2,4})?(?![\d,])/g;
+
+/** Häufigster Betrag (bei Gleichstand der letzte) */
+function mostCommon(values) {
+  const counts = new Map();
+  for (const v of values) counts.set(v, (counts.get(v) || 0) + 1);
+  let bestValue = null;
+  let bestCount = 0;
+  for (const [v, c] of counts) if (c >= bestCount) { bestValue = v; bestCount = c; }
+  return bestValue;
+}
+
+/**
+ * Regelmäßige Zahlungen aus Bescheiden und Abschlagsplänen: {amount, interval}
+ * - "Die Gebühren werden fällig:" + Zeile mit Terminen + Zeile mit Beträgen
+ * - "Für die Folgejahre werden jeweils fällig am: 15.02. 120,00 EUR …"
+ * - "Die Vorauszahlungen/Abschläge werden in Höhe von 44 € festgesetzt und zum 01.05., 01.06., … fällig"
+ */
+export function findInstallmentPlan(lines, lower) {
+  // Betrag mit Terminliste im Fließtext
+  for (let i = 0; i < lower.length; i++) {
+    const m = /(?:vorauszahlungen|abschlage|raten|teilbetrage|betrage)\b[^.]{0,60}?in\s+hohe\s+von\s+(\d[\d.]*(?:,\d{1,2})?)\s*(?:€|eur)/.exec(lower[i]);
+    if (!m) continue;
+    let text = lines[i].slice(m.index);
+    for (let k = i + 1; k < Math.min(lines.length, i + 3) && !/fallig/.test(fold(text)); k++) text += ` ${lines[k]}`;
+    const dates = findDates(text);
+    return { amount: parseAmount(m[1]), interval: intervalFromDates(dates) || intervalFromCount(dates.length) || 'monthly' };
+  }
+  // Tabellen: Termine und Beträge
+  const blocks = [];
+  for (let i = 0; i < lower.length; i++) {
+    const header = /(?:werden|wird)\b.{0,40}\bfallig\b|fallig werden|falligkeiten\s*:?\s*$/.test(lower[i]);
+    const dateCount = (lines[i].match(DUE_DAY_RE) || []).length;
+    const dateRow = dateCount >= 2 && !findAmounts(lines[i].replace(DUE_DAY_RE, ' ')).length;
+    if (!header && !dateRow) continue;
+    const amounts = [];
+    const dates = [];
+    let years = false;
+    const start = header ? i + 1 : i;
+    for (let k = start; k < Math.min(lines.length, start + 8); k++) {
+      const due = lines[k].match(DUE_DAY_RE) || [];
+      const rest = lines[k].replace(DUE_DAY_RE, ' ').replace(/\(.*?\)/g, ' ');
+      const found = findAmounts(rest).map(Math.abs).filter((a) => a > 0);
+      if (!due.length && !found.length) { if (amounts.length) break; continue; }
+      if (/\p{L}{4,}/u.test(rest.replace(/\b(?:eur|euro|am)\b/gi, '')) && !found.length) break;
+      dates.push(...due);
+      if (due.some((d) => /\.\d{2,4}$/.test(d))) years = true;
+      amounts.push(...found);
+    }
+    const amount = mostCommon(amounts);
+    // Mindestens zwei gleiche Raten, sonst ist es keine Ratenliste
+    if (amounts.filter((a) => a === amount).length < 2) continue;
+    const iso = years ? dates.map((d) => parseDate(d)).filter(Boolean) : [];
+    const count = Math.max(dates.length, amounts.length);
+    blocks.push({
+      index: i,
+      future: /folgejahr|jedes jahr|jahrlich wiederkehrend|kunftig|zukunftig/.test(lower[i]),
+      amount,
+      interval: (years && intervalFromDates(iso)) || intervalFromCount(count),
+    });
+    i = start + 1;
+  }
+  if (!blocks.length) return null;
+  const chosen = blocks.filter((b) => b.future).pop() || blocks[0];
+  return { amount: chosen.amount, interval: chosen.interval || 'quarterly' };
+}
+
 // ---------- Datum ----------
 
 const NUMERIC_DATE_RE = /(?<!\d)(\d{1,2}\.\s?\d{1,2}\.\s?(?:\d{4}|\d{2}))(?!\d)|(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)/g;
@@ -268,10 +371,12 @@ export function findDates(line) {
 
 export function findDate(labels, lines, lower) {
   for (const label of labels) {
+    // Leerzeichen im Text können mehrfach sein ("seit  dem")
+    const re = new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+'));
     for (let i = 0; i < lower.length; i++) {
-      const pos = lower[i].indexOf(label);
-      if (pos < 0) continue;
-      const rest = lines[i].slice(pos + label.length);
+      const found = re.exec(lower[i]);
+      if (!found) continue;
+      const rest = lines[i].slice(found.index + found[0].length);
       const date = findDates(rest)[0];
       if (date) return date;
       if (i + 1 < lines.length && lower[i + 1].length < 40) {
@@ -296,8 +401,9 @@ export function findPeriod(lines, lower) {
 
 // ---------- Aussteller ----------
 
-const COMPANY_MARKERS = [' gmbh ', ' ag ', ' se ', ' kg ', ' ohg ', ' e.v. ', ' e. v. ', ' mbh ', ' kgaa ', ' eg ', ' ug ', 'stadtwerke', 'versicherung', ' bank ', 'gemeindewerke', 'energie', 'hausverwaltung', 'immobilien', 'beitragsservice', 'finanzamt', 'stadtkasse', 'gemeindekasse'];
-const IGNORED_ISSUER = ['tilgungsplan', 'anlage', 'berechnung', 'rechnung', 'seite', 'datum', 'kundennummer', 'kunden-nr', 'telefon', 'tel.', 'fax', 'e-mail', 'www.', 'http', 'iban', 'bic', 'steuer', 'ust-id', 'postfach', 'herr ', 'frau ', 'an ', 'betreff'];
+const COMPANY_MARKERS = [' gmbh ', ' ag ', ' se ', ' kg ', ' ohg ', ' e.v. ', ' e. v. ', ' mbh ', ' kgaa ', ' eg ', ' ug ', ' aor ', 'anstalt des offentlichen rechts', 'stadtwerke', 'versicherung', ' bank ', 'gemeindewerke', 'energie', 'hausverwaltung', 'immobilien', 'beitragsservice', 'finanzamt', 'stadtkasse', 'gemeindekasse', 'zweckverband', 'entsorgungsbetrieb'];
+const IGNORED_ISSUER = ['tilgungsplan', 'anlage', 'berechnung', 'rechnung', 'seite', 'datum', 'kundennummer', 'kunden-nr', 'telefon', 'tel.', 'fax', 'e-mail', 'www.', 'http', 'iban', 'bic', 'steuer', 'ust-id', 'postfach', 'herr ', 'frau ', 'an ', 'betreff',
+  'kopie', 'duplikat', 'elektronische bekanntgabe', 'frau/herr', 'herrn/frau', 'der oberburgermeister', 'die oberburgermeisterin', 'der burgermeister', 'die burgermeisterin', 'der landrat', 'die landratin', 'amt fur', 'eigentumer'];
 
 const hasCompanyMarker = (text) => {
   const padded = ` ${fold(text).replace(/,/g, ' ')} `;
@@ -313,9 +419,20 @@ function cleanIssuer(line) {
 
 export function findIssuer(lines, lower) {
   const head = lines.slice(0, 15).map((l, i) => [l, lower[i]]);
-  const ignored = (f) => IGNORED_ISSUER.some((w) => f.startsWith(w));
+  const ignored = (f) => IGNORED_ISSUER.some((w) => f.replace(/^[^\p{L}]+/u, '').startsWith(w));
   const company = head.find(([o, f]) => hasCompanyMarker(o) && !ignored(f) && cleanIssuer(o).length <= 70);
   if (company) return cleanIssuer(company[0]);
+  // Behörden: "Stadtverwaltung Musterstadt, 12345 Musterstadt" -> "Stadt Musterstadt"
+  for (const [o] of head) {
+    const m = /\b(Stadt|Gemeinde|Kreis|Landkreis)verwaltung\s+([A-ZÄÖÜ][\p{L}-]+)/u.exec(o) || /\b(Stadt|Gemeinde)\s+([A-ZÄÖÜ][\p{L}-]+)\s*,\s*(?:Amt|Fachbereich|Der Oberbürgermeister|Die Oberbürgermeisterin)/u.exec(o);
+    if (m) return `${m[1].replace('Landkreis', 'Kreis')} ${m[2]}`;
+  }
+  // Unterschrift unter dem Brief: "Mit freundlichen Grüßen / Musterbetriebe Musterstadt - AöR"
+  for (let i = 0; i < lower.length - 1; i++) {
+    if (!/^(?:mit )?freundliche(?:n|m)? gru(?:ss|ß)(?:en|e)?\b/.test(lower[i].replace(/ß/g, 'ss'))) continue;
+    const next = lines[i + 1].replace(/^(?:Ihre?|Ihr)\s+/, '');
+    if (hasCompanyMarker(next) && next.length <= 70) return cleanIssuer(next);
+  }
   const fallback = head.find(([o, f]) =>
     (o.match(/\p{L}/gu) || []).length >= 3 && !ignored(f) && !findDates(o).length && !findAmounts(o).length && f.length <= 50);
   return fallback ? cleanIssuer(fallback[0]) : null;
@@ -345,7 +462,8 @@ export function suggestCategory(issuer, text, utility, loan = null) {
 /** "… über das Mandat ABC-12345678-" + "1000000001-1 zur Gläubiger-…" */
 export function findMandateInText(lines) {
   for (let i = 0; i < lines.length; i++) {
-    const m = /\bmandat(?:s?referenz(?:nummer)?)?\b\s*:?\s+([A-Z0-9][A-Z0-9\-/.]{3,})/i.exec(lines[i]);
+    const joined = /mandat\w*\s*$/i.test(lines[i]) && i + 1 < lines.length ? `${lines[i]} ${lines[i + 1]}` : lines[i];
+    const m = /\bmandat(?:s?referenz(?:nummer)?)?\b\s*(?:lautet)?\s*:?\s+([A-Z0-9][A-Z0-9\-/.]{3,})/i.exec(joined);
     if (!m) continue;
     let value = m[1];
     if (value.endsWith('-') && i + 1 < lines.length) {
@@ -360,11 +478,16 @@ export function findMandateInText(lines) {
 
 const MANDATE_LABELS = [/mandats\s*-?\s*referenz(?:\s*-?\s*(?:nummer|nr\.?))?/];
 
+/** Geschäftsbereichskennung der Gläubiger-ID: meist "ZZZ", sonst 3 Zeichen mit mindestens einem Buchstaben (z. B. "A21") */
+export const CREDITOR_CODE = '(?=[A-Z0-9]{0,2}[A-Z])[A-Z0-9]{3}';
+/** Gläubiger-ID in Buchungstexten (ohne Leerzeichen) */
+export const CREDITOR_ID_RE = new RegExp(String.raw`\b[A-Z]{2}\d{2}${CREDITOR_CODE}\d{6,11}\b`, 'g');
+
 /** Gläubiger-Identifikationsnummer, z. B. DE98ZZZ09999999999 */
 export function findCreditorId(lines) {
   for (const line of lines) {
     // Ziffern dürfen durch Leerzeichen getrennt sein (PDF-Text liefert sie teils in Stücken)
-    const m = /\b([A-Z]{2}\d{2}\s?[A-Z]{3}\s?(?:\d\s{0,2}){6,11})(?!\d)/.exec(line.toUpperCase());
+    const m = new RegExp(String.raw`\b([A-Z]{2}\d{2}\s?${CREDITOR_CODE}\s?(?:\d\s{0,2}){6,11})(?!\d)`).exec(line.toUpperCase());
     if (!m) continue;
     const id = m[1].replace(/\s/g, '');
     // Deutsche Gläubiger-IDs haben 18 Zeichen
@@ -629,7 +752,16 @@ export function parseInvoice(rawLines) {
     }
   }
   const period = findPeriod(lines, lower);
-  if (period) [result.periodStart, result.periodEnd] = period;
+  // Zeiträume aus Rechtsgrundlagen ("Satzung vom 11.07.2001 …") sind kein Abrechnungszeitraum
+  const stale = period && result.documentDate && period[1] < `${Number(result.documentDate.slice(0, 4)) - 3}${result.documentDate.slice(4)}`;
+  if (period && !stale) [result.periodStart, result.periodEnd] = period;
+
+  // Regelmäßige Zahlungen (Bescheid, Abschlagsplan): Betrag und Rhythmus
+  const plan = findInstallmentPlan(lines, lower);
+  if (plan) {
+    if (result.newInstallment === null || result.newInstallment === undefined) result.newInstallment = plan.amount;
+    result.installmentInterval = plan.interval;
+  }
 
   result.mandateReference = findValue(MANDATE_LABELS, lines, lower) || findMandateInText(lines);
   result.creditorId = findCreditorId(lines);
@@ -644,7 +776,7 @@ export function parseInvoice(rawLines) {
   // Vertrag/Abschlagsplan ohne Kredit: kein "größter Betrag im Dokument", sondern der Abschlag
   if (result.kind === 'contract' && !result.loan) {
     result.amount = result.newInstallment ?? findTotal(lines, lower, false);
-    result.contractStart = findDate(['lieferbeginn', 'vertragsbeginn', 'beginn der belieferung', 'belieferung ab', 'seit dem', 'ab dem'], lines, lower);
+    result.contractStart = findDate(['lieferbeginn', 'vertragsbeginn', 'beginn der belieferung', 'belieferung ab', 'beginnt am', 'seit dem', 'ab dem'], lines, lower);
   }
 
   const plain = lines.join(' ');

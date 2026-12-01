@@ -6,7 +6,7 @@ import { categorize } from '../web/js/logic/categorizer.js';
 import { detect, normalizedKey, displayName } from '../web/js/logic/detector.js';
 import { parse, parseAmount, parseDate, decode } from '../web/js/logic/csv.js';
 import { evaluate, deadlineSoon } from '../web/js/logic/terms.js';
-import { parseInvoice, mergeIntoLines, isValidIban, findAmounts, detectUtility } from '../web/js/logic/invoice.js';
+import { parseInvoice, mergeIntoLines, isValidIban, findAmounts, detectUtility, findCreditorId } from '../web/js/logic/invoice.js';
 import { bestContractForPayment, bestContractForReceipt, bestPaymentForReceipt } from '../web/js/logic/matcher.js';
 import { addMonths, addDays } from '../web/js/util.js';
 
@@ -569,4 +569,112 @@ test('Begrüßungsschreiben mit Abschlagsplan ist ein Vertrag, keine Jahresabrec
   assert.equal(r.contractStart, '2026-09-01');
   assert.equal(r.mandateReference, 'EXAMPLE-100000001-400000001-1');
   assert.equal(r.utilityKind, 'strom');
+});
+
+// ---------- Kommunale Bescheide ----------
+
+test('Gebührenbescheid: Aussteller aus der Unterschrift, Abrechnungskonto, Bescheid-Nr., Raten pro Quartal', () => {
+  const r = parseInvoice([
+    'Elektronische Bekanntgabe', 'Frau/Herrn/Firma  02.01.2026', 'Max Muster', 'Musterweg 1  Kundennummer:', '11122233',
+    '12345 MUSTERSTADT  Abrechnungskonto:  55500011', 'Bescheid-Nr.:  70000000001', '(bitte bei Zahlung angeben)',
+    'Straßenreinigungsgebührenbescheid', 'für das Grundstück Musterweg 1',
+    'für das o. g. Grundstück sind für den Zeitraum 01.01.2026 bis 31.12.2026 die nachfolgend aufgeführten',
+    'Straßenreinigungsgebühren insgesamt  120,00 EUR', 'Die Gebühren werden fällig:',
+    '15.02.2026  15.05.2026  15.08.2026  15.11.2026', '30,00 EUR  30,00 EUR  30,00 EUR  30,00 EUR',
+    'Von Ihnen bereits geleistete Zahlungen sind in diesem Bescheid nicht berücksichtigt.',
+    'IBAN XXXXXXXXXXXXXXXXXX0000 bei der Musterbank abbuchen. Ihre Mandatsreferenz', 'lautet: MUSTER000000000001.',
+    'Mit freundlichen Grüßen', 'Musterbetriebe Musterstadt - AöR', 'Seite 2 von 2',
+  ]);
+  assert.equal(r.issuer, 'Musterbetriebe Musterstadt - AöR');
+  assert.equal(r.kind, 'invoice');
+  assert.equal(r.utilityKind, 'strassenreinigung');
+  assert.equal(r.contractNumber, '55500011');
+  assert.equal(r.customerNumber, '11122233');
+  assert.equal(r.invoiceNumber, '70000000001');
+  assert.equal(r.mandateReference, 'MUSTER000000000001');
+  assert.equal(r.amount, 120);
+  assert.equal(r.newInstallment, 30);
+  assert.equal(r.installmentInterval, 'quarterly');
+  assert.equal(r.periodStart, '2026-01-01');
+});
+
+test('Grundsteuerbescheid: Stadt als Aussteller, Nummer in Zifferngruppen, Raten der Folgejahre, Kundenkonto ist keine Anbieter-IBAN', () => {
+  const r = parseInvoice([
+    'Der Oberbürgermeister', 'Amt für Steuern',
+    '|   1-3 Stadtverwaltung Musterstadt, 12345 Musterstadt',
+    '|              Grundsteuer B  Vertragsgegenstand  Bei Rückfragen und',
+    '|  Max Muster      123 456 789 012     Zahlungen unbedingt', '10.04.2026', 'Grundsteuerbescheid',
+    'Zukünftig werden im laufenden Jahr fällig:', 'am 15.05.2026   150,00 EUR (2. Quartal plus Erhöhungsbetrag 1. Quartal)',
+    'am 15.08.2026   120,00 EUR', 'am 15.11.2026   120,00 EUR',
+    'Dieser Bescheid bleibt solange wirksam, bis er durch einen neuen Bescheid ersetzt wird.',
+    'Für die Folgejahre werden jeweils fällig am:', '15.02.   120,00 EUR', '15.05.   120,00 EUR', '15.08.   120,00 EUR', '15.11.   120,00 EUR',
+    'angegebenen Fälligkeitsterminen von dem Konto DE89 3704 0044 0532 0130 00 bei der Musterbank abgebucht.',
+    'Bank: Sparkasse Musterstadt, IBAN: DE02 1203 0000 0000 2020 51',
+    'Hebesatzsatzung vom 11.07.2001 - Amtsblatt Nr. 24 vom 10.08.2001',
+  ]);
+  assert.equal(r.issuer, 'Stadt Musterstadt');
+  assert.equal(r.utilityKind, 'grundsteuer');
+  assert.equal(r.contractNumber, '123456789012');
+  assert.equal(r.iban, 'DE02120300000000202051');
+  assert.equal(r.newInstallment, 120);
+  assert.equal(r.installmentInterval, 'quarterly');
+  assert.equal(r.periodStart, null);
+});
+
+test('Begrüßungsschreiben Wasser: "kommender Abrechnungszeitraum" ist kein Ergebnis, Abschläge im Fließtext', () => {
+  const r = parseInvoice([
+    'Musterwerke Musterstadt AG · Postfach 1 · 12345 Musterstadt', 'Datum', '21.02.2026',
+    'Vertragskonto-Nummer:  300000001  (bei Zahlung und Schriftverkehr bitte angeben)',
+    'Willkommen bei den Musterwerken - Ihre Vertragsdaten',
+    'Ihr Vertrag für  Wasser  ist  seit  dem  02.01.2026  gültig.',
+    'informieren  Sie  uns,  wenn  Sie  für  den  kommenden  Abrechnungszeitraum  einen  höheren  Verbrauch  erwarten.',
+    'Preis  Euro/Jahr  Cent/m³', 'Grundpreis und Arbeitspreis (brutto)  42,00  109,00  250,00',
+    'Die  Abschläge  in  Höhe  von  35  €  werden  zum  01.04.2026,  01.05.2026,  01.06.2026,',
+    '01.07.2026 und 01.08.2026 fällig.',
+  ]);
+  assert.equal(r.kind, 'contract');
+  assert.equal(r.issuer, 'Musterwerke Musterstadt AG');
+  assert.equal(r.contractNumber, '300000001');
+  assert.equal(r.amount, 35);
+  assert.equal(r.installmentInterval, 'monthly');
+  assert.equal(r.contractStart, '2026-01-02');
+});
+
+test('Gebührenbescheid mit Verrechnung der Vorauszahlungen ist eine Jahresabrechnung', () => {
+  const r = parseInvoice([
+    'Kopie', '18.03.2026', 'Musterbetriebe Musterstadt - AöR · Postfach 1 · 12345 Musterstadt', 'Abrechnungskonto:  700000001',
+    'Bescheid-Nr.:  800000000001', 'Schmutzwassergebührenbescheid',
+    'für  die  o.g.  Verbrauchsstelle  werden  für  den  Zeitraum  01.01.2025  bis  31.12.2025  nachfolgend  aufgeführte',
+    'Schmutzwassergebühren  400,00  €', 'abzüglich geleisteter Vorauszahlungen  -360,00 €', 'zuzüglich 1. Vorauszahlung  35,00 €',
+    'Gesamtbetrag Schmutzwassergebühren fällig zum 01.04.2026:  75,00  €',
+    'Die weiteren Vorauszahlungen werden in Höhe von 35 € festgesetzt und zum 01.05.2026, 01.06.2026, 01.07.2026,',
+    '01.08.2026 und 01.09.2026 fällig.', 'Ihre Mandatsreferenznummer lautet: 0400000000700000001.',
+    'Gläubiger-ID  DE11 ZZZ0 0000 0123 45',
+  ]);
+  assert.equal(r.kind, 'annualStatement');
+  assert.equal(r.issuer, 'Musterbetriebe Musterstadt - AöR');
+  assert.equal(r.contractNumber, '700000001');
+  assert.equal(r.newInstallment, 35);
+  assert.equal(r.installmentInterval, 'monthly');
+  assert.equal(r.mandateReference, '0400000000700000001');
+  assert.equal(r.creditorId, 'DE11ZZZ00000012345');
+});
+
+test('Gläubiger-ID mit Geschäftsbereichskennung aus Buchstaben und Ziffern', () => {
+  assert.equal(findCreditorId(['Gläubiger-ID: DE12A3400000012345']), 'DE12A3400000012345');
+  assert.equal(findCreditorId(['IBAN DE02 1203 0000 0000 2020 51']), null);
+});
+
+test('Bescheide: anderes Abrechnungskonto = anderer Vertrag; Sammelabbuchung über Bescheid-Nr. trotz geändertem Mandat', () => {
+  const haupt = { id: 'h', name: 'Straßenreinigung', provider: 'Musterbetriebe Musterstadt - AöR', category: 'nebenkosten', utilityKind: 'strassenreinigung',
+    contractNumber: '55500011', customerNumber: '11122233', mandateReference: 'MUSTER000000000001', creditorId: null, iban: null, keywords: [], amount: 90,
+    receiptNumbers: ['70000000001', '70000000002'] };
+  const bescheid2 = { text: 'Musterbetriebe Kundennummer 11122233 Abrechnungskonto 55500012', issuer: 'Musterbetriebe Musterstadt - AöR', amount: 20,
+    contractNumber: '55500012', customerNumber: '11122233', invoiceNumber: '70000000003', category: 'nebenkosten', utilityKind: 'strassenreinigung' };
+  assert.equal(bestContractForReceipt(bescheid2, [haupt]), null);
+  const sammel = { id: 's', date: '2026-02-15', amount: -90, counterparty: 'Musterbetriebe Musterstadt AoR', counterpartyIban: null,
+    purpose: 'Musterweg 1 B-Nr 70000000001 STR. 30,00 B-Nr 70000000002 ABF. 60,00', reference: 'MUSTER000000000099 DE11ZZZ00000012345' };
+  assert.equal(bestContractForPayment(sammel, [haupt]).id, 'h');
+  const andere = { ...sammel, id: 'a', amount: -5, purpose: 'Musterweg B-Nr 70000000003 STR. 5,00', reference: 'MUSTER000000000098 DE11ZZZ00000012345' };
+  assert.equal(bestContractForPayment(andere, [haupt]), null);
 });

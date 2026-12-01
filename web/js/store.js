@@ -3,7 +3,8 @@
 
 import { categorize } from './logic/categorizer.js';
 import { normalizedKey } from './logic/detector.js';
-import { bestContractForPayment, bestContractForReceipt, bestPaymentForReceipt } from './logic/matcher.js';
+import { bestContractForPayment, bestContractForReceipt, bestPaymentForReceipt, paymentMandate } from './logic/matcher.js';
+import { CREDITOR_ID_RE, compact } from './logic/invoice.js';
 import { evaluate } from './logic/terms.js';
 import { interval } from './logic/categories.js';
 import { addDays, sum, today, uid } from './util.js';
@@ -140,7 +141,11 @@ export const contractTerms = (c) => evaluate(c);
 export const contractActive = (c) => !c.endDate || c.endDate >= today();
 export const isUtilityContract = (c) => c.category === 'nebenkosten' || !!c.utilityKind;
 export const contractKeywords = (c) => String(c.keywords || '').split(',').map((s) => s.trim()).filter(Boolean);
-export const contractMatchInfo = (c) => ({ ...c, keywords: contractKeywords(c) });
+export const contractMatchInfo = (c) => ({
+  ...c, keywords: contractKeywords(c),
+  // Rechnungs-/Bescheidnummern der zugeordneten Belege stehen oft im Verwendungszweck
+  receiptNumbers: state.receipts.filter((r) => r.contractId === c.id && r.invoiceNumber).map((r) => r.invoiceNumber),
+});
 
 export function nextPayment(c) {
   if (!contractActive(c)) return null;
@@ -332,6 +337,11 @@ export function autoAssign() {
     const next = m?.id || receiptLinked.get(t.id) || null;
     if ((t.contractId || null) !== next) { t.contractId = next; changedTx.add(t); }
   }
+  if (learnMandates(contracts)) {
+    if (changedTx.size) persist({ transactions: [...changedTx] });
+    const again = autoAssign();
+    return { transactions: again.transactions + changedTx.size, receipts: again.receipts };
+  }
   for (const r of state.receipts) {
     if (r.assignmentManual) continue;
     const info = receiptMatchInfo(r);
@@ -357,14 +367,38 @@ export function autoAssign() {
   return { transactions: changedTx.size, receipts: changedReceipts.size };
 }
 
+/**
+ * Verträge ohne Mandatsreferenz übernehmen sie aus Lastschriften, in denen ihre Vertrags- oder Bescheidnummer steht.
+ * Danach werden Lastschriften mit anderem Mandat (z. B. anderes Abrechnungskonto beim selben Versorger) nicht mehr zugeordnet.
+ */
+function learnMandates(contracts) {
+  let learned = false;
+  for (const info of contracts) {
+    const c = contractById(info.id);
+    if (!c || c.mandateReference) continue;
+    const numbers = [info.contractNumber, ...(info.receiptNumbers || [])].map(compact).filter((n) => n.length >= 6);
+    if (!numbers.length) continue;
+    const t = state.transactions.find((x) => x.contractId === c.id && paymentMandate(x)
+      && numbers.some((n) => compact([x.counterparty, x.purpose, x.reference].join(' ')).includes(n)));
+    if (!t) continue;
+    c.mandateReference = String(t.reference).replace(CREDITOR_ID_RE, ' ').trim();
+    if (!c.creditorId) c.creditorId = String(t.reference).match(CREDITOR_ID_RE)?.[0] || null;
+    info.mandateReference = c.mandateReference;
+    info.creditorId = c.creditorId;
+    persist({ contracts: [c] });
+    learned = true;
+  }
+  return learned;
+}
+
 // ---------- Verträge ----------
 
 /** Übernimmt die Mandatsreferenz/Gläubiger-ID aus von Hand zugeordneten Lastschriften in den Vertrag. */
 function learnFromPayments(contract, payments) {
   if (contract.mandateReference) return;
   for (const t of payments) {
-    const mandate = String(t.reference || '').replace(/\b[A-Z]{2}\d{2}ZZZ\d{6,11}\b/g, ' ').trim();
-    const creditor = /\b[A-Z]{2}\d{2}ZZZ\d{6,11}\b/.exec(t.reference || '')?.[0];
+    const mandate = String(t.reference || '').replace(CREDITOR_ID_RE, ' ').trim();
+    const creditor = String(t.reference || '').match(CREDITOR_ID_RE)?.[0];
     if (mandate) {
       contract.mandateReference = mandate;
       if (!contract.creditorId && creditor) contract.creditorId = creditor;

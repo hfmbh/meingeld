@@ -3,7 +3,7 @@
 
 import { matches, normalize } from './categorizer.js';
 import { normalizedKey } from './detector.js';
-import { compact } from './invoice.js';
+import { CREDITOR_ID_RE, compact } from './invoice.js';
 import { daysBetween } from '../util.js';
 
 export const THRESHOLD = 50;
@@ -39,7 +39,7 @@ const paymentText = (p) => [p.counterparty, p.purpose, p.reference].filter(Boole
 /** contract: {id, name, provider, contractNumber, customerNumber, iban, keywords[], amount}; payment: {id, date, amount, counterparty, counterpartyIban, purpose} */
 /** Mandatsreferenz einer Lastschrift (aus reference "MANDAT GLÄUBIGER-ID"), ohne Gläubiger-ID. */
 export function paymentMandate(payment) {
-  const rest = String(payment.reference || '').replace(/\b[A-Z]{2}\d{2}ZZZ\d{6,11}\b/g, ' ').trim();
+  const rest = String(payment.reference || '').replace(CREDITOR_ID_RE, ' ').trim();
   return usable(rest);
 }
 
@@ -55,15 +55,21 @@ export function scoreContractPayment(contract, payment) {
   const creditor = usable(contract.creditorId);
   const payMandate = paymentMandate(payment);
 
+  // Nummern aus Belegen des Vertrags (z. B. Bescheid-Nr. im Verwendungszweck einer Sammelabbuchung)
+  const receiptHit = (contract.receiptNumbers || []).map(usable).some((n) => n && text.includes(n));
+  const numberHit = (cn && text.includes(cn)) || receiptHit;
+
   // Lastschrift mit eigenem Mandat, in deren Text die Mandatsreferenz des Vertrags nirgends vorkommt
-  // = anderes Mandat = anderer Vertrag (z. B. zweiter Kredit beim selben Kreditgeber)
-  if (mandate && payMandate && !text.includes(mandate)) {
+  // = anderes Mandat = anderer Vertrag (z. B. zweiter Kredit beim selben Kreditgeber).
+  // Steht die Vertrags- oder Bescheidnummer im Text, hat sich nur das Mandat geändert (z. B. neues Konto).
+  if (mandate && payMandate && !text.includes(mandate) && !numberHit) {
     return { id: contract.id, score: 0, reasons: ['andere Mandatsreferenz'] };
   }
 
   let strongIdentity = false;
   if (mandate && text.includes(mandate)) { score += 100; reasons.push('Mandatsreferenz'); strongIdentity = true; }
   else if (cn && text.includes(cn)) { score += 100; reasons.push('Vertragsnummer im Verwendungszweck'); strongIdentity = true; }
+  else if (receiptHit) { score += 100; reasons.push('Beleg-/Bescheidnummer im Verwendungszweck'); strongIdentity = true; }
   else if (cu && text.includes(cu)) {
     score += 90; reasons.push('Kundennummer im Verwendungszweck');
     // Bankinterne Abbuchung ohne eigenes Mandat (z. B. "Kreditrateneinzug Kreditkonto-Nr. …") ist ebenfalls eindeutig
@@ -122,6 +128,9 @@ export function scoreContractReceipt(contract, receipt) {
   if (receipt.loanTotal && contract.loanTotal && Math.abs(receipt.loanTotal - contract.loanTotal) < 0.01) { score += 45; reasons.push('gleicher Kreditbetrag'); }
   if (receipt.loanInstallment && contract.amount > 0 && Math.abs(receipt.loanInstallment - contract.amount) < 0.01) { score += 20; reasons.push('gleiche Rate'); }
   // Kreditunterlagen gehören zu Krediten, Abrechnungen/Rechnungen nicht – außer eine Nummer passt eindeutig
+  // Beide haben eine Vertrags-/Kontonummer und sie sind verschieden: anderer Vertrag
+  // (z. B. zweites Abrechnungskonto beim selben Anbieter, gleiche Kundennummer oder Gläubiger-ID)
+  if (cn && usable(receipt.contractNumber) && cn !== rc) score = Math.min(score, THRESHOLD - 1);
   const receiptIsLoan = !!receipt.loanTotal || receipt.category === 'kredite';
   const contractIsLoan = contract.category === 'kredite';
   if (receiptIsLoan !== contractIsLoan && !numberMatch) score = Math.min(score, THRESHOLD - 1);
