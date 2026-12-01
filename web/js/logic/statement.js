@@ -6,7 +6,7 @@
 // Ist eine Saldo-Spalte vorhanden, werden die Vorzeichen der Beträge daran geprüft.
 
 import { parseAmount, parseDate } from './csv.js';
-import { isValidIban } from './invoice.js';
+import { CREDITOR_CODE, isValidIban } from './invoice.js';
 import { collapseWhitespace, fnv1a, fold, round2 } from '../util.js';
 
 const DATE = String.raw`\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2})\.?`;
@@ -18,7 +18,7 @@ const FOOTER_RE = /^(seite\b|auszug\b|buchung\b|buchungstag|kontoauszug|kontosta
 
 const SEPA_TYPES = /^(?:SGS|SCT|SLS-CORE|SLS-B2B|SDD|SCC|SEPA|SCT-INST|INST)$/i;
 const BIC_RE = /^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/;
-const CREDITOR_RE = /\b([A-Z]{2}\d{2}ZZZ\d{8,11})\b/;
+const CREDITOR_RE = new RegExp(String.raw`\b([A-Z]{2}\d{2}${CREDITOR_CODE}\d{8,11})\b`);
 const IBAN_TOKEN_RE = /\b([A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,4})?)\b/g;
 const TYPE_WORDS = /^(?:sepa[- ])?(?:folge|erst|basis-?)?(?:lastschrift(?:einzug)?|uberweisung(?:sgutschrift)?|gutschrift|dauerauftrag|kartenzahlung|kartenumsatz|echtzeituberweisung|online-uberweisung|lohn\/gehalt|gehalt\/rente|bargeldauszahlung|abschluss|entgelt|zahlungseingang|zahlungsausgang)\b[\s:.-]*/i;
 
