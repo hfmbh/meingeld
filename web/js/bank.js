@@ -56,6 +56,7 @@ export async function testWorker(config) {
     throw new BankError('Der Worker ist nicht erreichbar. Stimmt die Adresse?');
   }
   if (status.missing?.length) throw new BankError(`Im Worker fehlt noch: ${status.missing.join(', ')}`);
+  if (status.problem) throw new BankError(status.problem);
   const banks = await call('GET', '/aspsps?country=DE', null, config);
   return (banks.aspsps || []).length;
 }
