@@ -1,0 +1,59 @@
+// Fester Sicherungsordner (File System Access API, z. B. Chrome/Edge auf dem Computer).
+// Der Ordner-Zugriff wird in einer eigenen kleinen Datenbank gemerkt – nicht in den Einstellungen,
+// damit er nicht in die Sicherung selbst wandert.
+
+import { backupName, backupsToDelete } from './logic/backup.js';
+
+export const KEEP_BACKUPS = 3;
+export const folderSupported = () => typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+
+function db() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open('meingeld-handles', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('handles');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+async function kv(mode, fn) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction('handles', mode);
+    const req = fn(tx.objectStore('handles'));
+    tx.oncomplete = () => resolve(req?.result);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export const getFolder = () => kv('readonly', (s) => s.get('backupFolder')).catch(() => null);
+const putFolder = (h) => kv('readwrite', (s) => s.put(h, 'backupFolder'));
+export const forgetFolder = () => kv('readwrite', (s) => s.delete('backupFolder'));
+
+/** Ordner auswählen (braucht einen Fingertipp) */
+export async function chooseFolder() {
+  const handle = await window.showDirectoryPicker({ id: 'meingeld-backup', mode: 'readwrite', startIn: 'documents' });
+  await putFolder(handle);
+  return handle;
+}
+
+/** Schreibrecht sicherstellen – vor allem anderen im Klick aufrufen, sonst verfällt die Nutzergeste */
+export async function ensurePermission(handle) {
+  const opts = { mode: 'readwrite' };
+  if (!handle.queryPermission) return true;
+  if ((await handle.queryPermission?.(opts)) === 'granted') return true;
+  return (await handle.requestPermission(opts)) === 'granted';
+}
+
+/** Sicherung in den Ordner schreiben und nur die neuesten 3 behalten */
+export async function writeBackup(handle, blob) {
+  const name = backupName();
+  const file = await handle.getFileHandle(name, { create: true });
+  const w = await file.createWritable();
+  await w.write(blob);
+  await w.close();
+  const names = [];
+  for await (const [n, h] of handle.entries()) if (h.kind === 'file') names.push(n);
+  const old = backupsToDelete(names, KEEP_BACKUPS);
+  for (const n of old) await handle.removeEntry(n);
+  return { name, removed: old.length };
+}
