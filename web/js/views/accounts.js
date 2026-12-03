@@ -5,7 +5,7 @@ import { decode, parse } from '../logic/csv.js';
 import { parseStatement } from '../logic/statement.js';
 import { loadPdf, recognize } from '../ocr.js';
 import { APP_VERSION } from '../version.js';
-import { KEEP_BACKUPS, markSaved, chooseFolder, ensurePermission, folderSupported, forgetFolder, getFolder, writeBackup } from '../backup-folder.js';
+import { KEEP_BACKUPS, markSaved, chooseFolder, folderErrorText, ensurePermission, folderSupported, forgetFolder, getFolder, writeBackup } from '../backup-folder.js';
 
 const NEW_ACCOUNT = '__neu';
 
@@ -152,7 +152,7 @@ function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: s
       setFolder(h);
       toast(`Sicherungen gehen jetzt nach „${h.name}“`);
     } catch (e) {
-      if (e?.name !== 'AbortError') toast('Ordner konnte nicht gewählt werden');
+      if (e?.name !== 'AbortError') { console.warn(e); toast(folderErrorText(e)); }
     }
   };
   const unpick = async () => { await forgetFolder(); setFolder(null); toast('Sicherungsordner entfernt'); };
