@@ -115,7 +115,7 @@ test('Worker: Zugangscode, erlaubte Aufrufe, Weiterleitung', async () => {
   try {
     const req = (path, opts = {}) => worker.fetch(new Request(`https://worker.example${path}`, opts), env);
     const status = await (await req('/status')).json();
-    assert.deepEqual(status, { ok: true, missing: [] });
+    assert.deepEqual(status, { ok: true, missing: [], problem: null });
     const missing = await (await worker.fetch(new Request('https://worker.example/status'), { APP_TOKEN: 'x' })).json();
     assert.deepEqual(missing.missing, ['EB_APP_ID', 'EB_PRIVATE_KEY']);
 
@@ -139,4 +139,27 @@ test('Worker: Zugangscode, erlaubte Aufrufe, Weiterleitung', async () => {
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('Worker: Schlüssel in verschiedenen Formaten, klare Meldung bei ungültigem Inhalt', async () => {
+  const { generateKeyPairSync, verify } = await import('node:crypto');
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pkcs1 = privateKey.export({ type: 'pkcs1', format: 'pem' });
+  const pkcs8 = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const check = async (pem) => {
+    const jwt = await makeJwt({ EB_APP_ID: 'x', EB_PRIVATE_KEY: pem });
+    const [h, p, s] = jwt.split('.');
+    return verify('sha256', Buffer.from(`${h}.${p}`), publicKey, Buffer.from(s, 'base64url'));
+  };
+  assert.equal(await check(pkcs1), true, 'PKCS#1');
+  assert.equal(await check(pkcs8.replace(/\n/g, '\\n')), true, '\\n als Text');
+  assert.equal(await check(pkcs8.replace(/\n/g, ' ')), true, 'Leerzeichen statt Zeilenumbrüche');
+
+  const status = async (key) => (await worker.fetch(new Request('https://worker.example/status'), { EB_APP_ID: 'x', APP_TOKEN: 't', EB_PRIVATE_KEY: key })).json();
+  for (const bad of ['00000000-0000-0000-0000-000000000000', 'geheim-123', pkcs8.replace('MII', 'M-I')]) {
+    const s = await status(bad);
+    assert.equal(s.ok, false);
+    assert.match(s.problem, /^EB_PRIVATE_KEY ist keine gültige Schlüsseldatei/);
+  }
+  assert.deepEqual(await status(pkcs8), { ok: true, missing: [], problem: null });
 });

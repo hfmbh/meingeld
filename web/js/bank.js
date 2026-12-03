@@ -37,6 +37,9 @@ async function call(method, path, body, config = bankConfig()) {
   if (response.status === 401 && data.error === 'Zugangscode falsch') throw new BankError('Der Zugangscode passt nicht zum Worker (APP_TOKEN).');
   if (response.status === 401 || response.status === 403) {
     const detail = data.message || data.error || '';
+    if (/application/i.test(JSON.stringify(detail))) {
+      throw new BankError(`Enable Banking kennt die Anwendung nicht – bitte EB_APP_ID im Worker prüfen (Application ID der Anwendung, zu der die .pem-Datei gehört). (${typeof detail === 'string' ? detail : JSON.stringify(detail)})`);
+    }
     throw new BankError(`Die Bank hat den Zugriff abgelehnt – vermutlich ist die Freigabe abgelaufen. Bitte die Bank neu verbinden.${detail ? ` (${typeof detail === 'string' ? detail : JSON.stringify(detail)})` : ''}`);
   }
   if (!response.ok) {
@@ -56,6 +59,7 @@ export async function testWorker(config) {
     throw new BankError('Der Worker ist nicht erreichbar. Stimmt die Adresse?');
   }
   if (status.missing?.length) throw new BankError(`Im Worker fehlt noch: ${status.missing.join(', ')}`);
+  if (status.problem) throw new BankError(status.problem);
   const banks = await call('GET', '/aspsps?country=DE', null, config);
   return (banks.aspsps || []).length;
 }

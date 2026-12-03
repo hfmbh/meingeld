@@ -8,6 +8,7 @@ import { TransactionRow } from './transactions.js';
 import { AccountEditor, ImportSheet } from './accounts.js';
 import { loadDemo } from '../demo.js';
 import { loanStatus } from './contracts.js';
+import { ForecastCard } from './forecast.js';
 
 export function MonthPicker({ month, onChange }) {
   const current = monthKey(today());
@@ -79,6 +80,8 @@ export function Dashboard() {
           <span class="muted small">${included.length} ${included.length === 1 ? 'Konto' : 'Konten'}</span>
         </div>
       <//>
+
+      <${ForecastCard} />
 
       <${Section}>
         <${MonthPicker} month=${month} onChange=${setMonth} />
