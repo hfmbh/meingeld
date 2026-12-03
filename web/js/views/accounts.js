@@ -23,7 +23,7 @@ import { back, confirmDestructive, link, openSheet, toast } from '../ui.js';
 import { daysInMonth, euro, fmtDate, fmtDateLong, monthKey, parts, sum, today } from '../util.js';
 import { loadDemo, removeDemo } from '../demo.js';
 import { MonthPicker } from './dashboard.js';
-import { BankSection } from './bank.js';
+import { BankRows } from './bank.js';
 import { TransactionRow } from './transactions.js';
 
 const formatIban = (iban) => (iban ? iban.replace(/\s/g, '').toUpperCase().replace(/(.{4})/g, '$1 ').trim() : '');
@@ -107,29 +107,43 @@ export function Accounts() {
         <${Row} onClick=${() => openSheet(AccountEditor, {})} chevron=${false}><span class="grow link-text">＋ Konto anlegen</span><//>
       <//>
 
-      <${Section} header="Import">
-        <${Row} onClick=${() => openSheet(ImportSheet, {})} chevron=${false}>
-          <span class="row-icon">⬇️</span><span class="grow">Umsätze importieren (CSV oder PDF)</span>
+      <${Section} header="Umsätze holen">
+        <${BankRows} />
+        <${Row} onClick=${() => openSheet(ImportSheet, {})}>
+          <span class="row-icon">📄</span>
+          <span class="grow">Aus Datei importieren<br /><span class="muted small">CSV-Export oder PDF-Kontoauszug</span></span>
         <//>
-        <${Row} onClick=${() => openSheet(CsvHelp, {})}><span class="row-icon">❓</span><span class="grow">So exportierst du Umsätze</span><//>
       <//>
 
-      <${BankSection} />
-
-      <${Section} header="Sicherung" footer=${`Alle Daten liegen nur in diesem Browser auf diesem Gerät. Erstelle regelmäßig eine Sicherung (z. B. in iCloud Drive oder Google Drive). ${lastBackup ? `Letzte Sicherung: ${fmtDateLong(lastBackup)}.` : 'Es gibt noch keine Sicherung.'}${state.persisted === false ? ' Hinweis: Der Browser hat dauerhaften Speicher nicht bestätigt – als App vom Home-Bildschirm öffnen hilft.' : ''}`}>
-        <${Row} onClick=${doExport} chevron=${false}><span class="row-icon">💾</span><span class="grow">${busy ? 'Sicherung wird erstellt …' : 'Sicherung erstellen'}</span><//>
-        <${Row} onClick=${doImport} chevron=${false}><span class="row-icon">♻️</span><span class="grow">Sicherung wiederherstellen</span><//>
+      <${Section} header="Sicherung & Einstellungen" footer=${state.persisted === false ? 'Hinweis: Der Browser hat dauerhaften Speicher nicht bestätigt – als App vom Home-Bildschirm öffnen hilft.' : null}>
+        <${Row} onClick=${doExport} chevron=${false}>
+          <span class="row-icon">💾</span>
+          <span class="grow">${busy ? 'Sicherung wird erstellt …' : 'Sicherung erstellen'}<br />
+            <span class=${`small ${lastBackup ? 'muted' : 'warning'}`}>${lastBackup ? `Letzte am ${fmtDateLong(lastBackup)}` : 'Noch keine – Daten liegen nur auf diesem Gerät'}</span></span>
+        <//>
+        <${Row} onClick=${() => openSheet(SettingsSheet, { doImport, wipe, theme, setTheme })}><span class="row-icon">⚙️</span><span class="grow">Einstellungen</span><//>
       <//>
+    <//>`;
+}
 
+function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: setPageTheme }) {
+  const [theme, setTheme] = useState(initialTheme);
+  return html`
+    <${Sheet} title="Einstellungen" close=${() => close()} cancelLabel="Fertig">
       <${Section} header="Darstellung">
-        <div class="row"><${Segmented} value=${theme} onChange=${(v) => { applyTheme(v); setTheme(v); }}
+        <div class="row"><${Segmented} value=${theme} onChange=${(v) => { applyTheme(v); setTheme(v); setPageTheme(v); }}
           options=${[{ value: 'dark', label: 'Dunkel' }, { value: 'light', label: 'Hell' }, { value: 'auto', label: 'Automatisch' }]} /></div>
       <//>
-
+      <${Section} header="Import">
+        <${Row} onClick=${() => openSheet(CsvHelp, {})}><span class="grow">So exportierst du Umsätze bei deiner Bank</span><//>
+      <//>
+      <${Section} header="Sicherung" footer="Alle Daten liegen nur in diesem Browser auf diesem Gerät. Sicherungen am besten in iCloud Drive oder Google Drive ablegen.">
+        <${Row} onClick=${() => { close(); doImport(); }} chevron=${false}><span class="grow link-text">Sicherung wiederherstellen</span><//>
+      <//>
       <${Section} header="Daten" footer=${`MeinGeld Version ${APP_VERSION}`}>
         <${Row} onClick=${() => loadDemo()} chevron=${false}><span class="grow link-text">Demo-Daten laden</span><//>
         <${Row} onClick=${() => removeDemo()} chevron=${false}><span class="grow link-text">Demo-Daten entfernen</span><//>
-        <${Row} onClick=${wipe} chevron=${false}><span class="grow danger">Alle Daten löschen</span><//>
+        <${Row} onClick=${() => { close(); wipe(); }} chevron=${false}><span class="grow danger">Alle Daten löschen</span><//>
       <//>
     <//>`;
 }

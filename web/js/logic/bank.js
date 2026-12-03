@@ -17,6 +17,14 @@ export function sepaReference(t, purpose) {
   return [mandate, creditor].filter(Boolean).join(' ') || null;
 }
 
+/** Dauerauftrag? ISO 20022 „STDO“, deutscher Geschäftsvorfallcode 117 oder Text „Dauerauftrag“ */
+export function isStandingOrder(t, purpose = '') {
+  const code = t.bank_transaction_code || {};
+  const codes = [code.code, code.sub_code, code.proprietary, code.domain, code.family].filter(Boolean).join(' ');
+  if (/\bSTDO\b/i.test(codes) || /(?:^|\D)117(?:\D|$)/.test(codes)) return true;
+  return /dauerauftrag|standing\s*order/i.test([code.description, t.note, purpose].filter(Boolean).join(' '));
+}
+
 /** Eine Enable-Banking-Buchung -> Zeile wie beim CSV-Import (nur gebuchte Umsätze) */
 export function toRow(t) {
   if (t.status && t.status !== 'BOOK') return null;
@@ -36,6 +44,7 @@ export function toRow(t) {
     date, amount, counterparty, purpose,
     counterpartyIban: partyAccount?.iban?.replace(/\s/g, '') || null,
     reference: sepaReference(t, purpose || ''),
+    standingOrder: isStandingOrder(t, purposeRaw || ''),
     key: `eb-${fnv1a(id)}`,
   };
 }

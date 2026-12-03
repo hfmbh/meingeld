@@ -678,3 +678,10 @@ test('Bescheide: anderes Abrechnungskonto = anderer Vertrag; Sammelabbuchung üb
   const andere = { ...sammel, id: 'a', amount: -5, purpose: 'Musterweg B-Nr 70000000003 STR. 5,00', reference: 'MUSTER000000000098 DE11ZZZ00000012345' };
   assert.equal(bestContractForPayment(andere, [haupt]), null);
 });
+
+test('CSV: Buchungstext „Dauerauftrag“ wird erkannt', () => {
+  const csv = 'Buchungstag;Buchungstext;Beguenstigter/Zahlungspflichtiger;Verwendungszweck;Betrag\n01.12.2026;DAUERAUFTRAG;Max Mustermann;Miete;-500,00\n02.12.2026;FOLGELASTSCHRIFT;Beispiel Strom;Abschlag;-60,00\n';
+  const rows = parse(csv);
+  assert.equal(rows[0].standingOrder, true);
+  assert.equal(rows[1].standingOrder, false);
+});

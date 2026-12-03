@@ -288,13 +288,17 @@ export function importRows(rows, account, keepBalance) {
     if (existing.has(id)) {
       skipped++;
       // Ältere Importe um Mandatsreferenz/Gläubiger-ID ergänzen
-      const old = row.reference ? transactionById(id) : null;
-      if (old && !old.reference) { old.reference = row.reference; enriched.push(old); }
+      const old = row.reference || row.standingOrder ? transactionById(id) : null;
+      if (old && ((row.reference && !old.reference) || (row.standingOrder && !old.standingOrder))) {
+        old.reference ||= row.reference || null;
+        if (row.standingOrder) old.standingOrder = true;
+        enriched.push(old);
+      }
       continue;
     }
     added.push({
       id, accountId: account.id, date: row.date, amount: row.amount, counterparty: row.counterparty, counterpartyIban: row.counterpartyIban, reference: row.reference || null,
-      purpose: row.purpose, category: row.category || categorize(row.counterparty, row.purpose, row.amount, rules), categoryManual: false, manual: false,
+      purpose: row.purpose, standingOrder: !!row.standingOrder, category: row.category || categorize(row.counterparty, row.purpose, row.amount, rules), categoryManual: false, manual: false,
       note: null, contractId: null, contractManual: false,
     });
   }

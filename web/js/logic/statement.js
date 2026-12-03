@@ -169,7 +169,8 @@ export function parseStatement(rawLines) {
     const fingerprint = [e.date, amount.toFixed(2), (parts.counterparty || '').toLowerCase(), (parts.purpose || '').toLowerCase()].join('|');
     const occurrence = occurrences[fingerprint] || 0;
     occurrences[fingerprint] = occurrence + 1;
-    return { date: e.date, amount, ...parts, balance: e.balance, key: `pdf-${fnv1a(fingerprint)}-${occurrence}` };
+    const standingOrder = /dauerauftrag/i.test([e.text, ...e.continuation].join(' '));
+    return { date: e.date, amount, ...parts, balance: e.balance, standingOrder, key: `pdf-${fnv1a(fingerprint)}-${occurrence}` };
   });
 
   if (closingBalance === null && entries.length && entries[entries.length - 1].balance !== null) {
