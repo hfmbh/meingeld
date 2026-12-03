@@ -163,6 +163,9 @@ export function PaymentPlan() {
   const current = monthKey(today());
   const accounts = selectedAccounts(accountId);
   const nowBalance = sum(accounts.map(balance));
+  // Davon nur abgehakt (noch nicht per Import gebucht)
+  const ids = new Set(accounts.map((a) => a.id));
+  const checkedSum = sum(state.transactions.filter((t) => t.planned && ids.has(t.accountId)).map((t) => t.amount));
   // Erwarteter Stand am Monatsende: heutiger Stand + alle noch offenen Zahlungen bis dahin
   let expected = null;
   if (month >= current) {
@@ -182,17 +185,18 @@ export function PaymentPlan() {
           <button type="button" class="link" aria-label="Nächster Monat" disabled=${month >= max} onClick=${() => setMonth(monthKey(addMonths(`${month}-01`, 1)))}>›</button>
         </div>
         <div class="row tiles">
-          <div class="tile"><span class="muted small">Bezahlt</span><b>${done.length} von ${items.length}</b></div>
-          <div class="tile"><span class="muted small">Noch offen</span><b class=${open.some((i) => i.status === 'overdue') ? 'negative' : ''}>${euro(sum(open.map((i) => i.amount)))}</b></div>
+          ${expected !== null && html`<div class="tile"><span class="muted small">Erwartet am ${fmtDate(monthEnd(month)).slice(0, 6)}</span><b class=${expected < 0 ? 'negative' : ''}>${euro(expected)}</b></div>`}
+          <div class="tile"><span class="muted small">Aktuell inkl. abgehakt</span><b class=${nowBalance < 0 ? 'negative' : ''}>${euro(nowBalance)}</b>
+            ${checkedSum !== 0 && html`<span class="muted small">laut Bank ${euro(nowBalance - checkedSum)}</span>`}</div>
         </div>
         <div class="row tiles">
-          <div class="tile"><span class="muted small">Kontostand heute</span><b class=${nowBalance < 0 ? 'negative' : ''}>${euro(nowBalance)}</b></div>
-          ${expected !== null && html`<div class="tile"><span class="muted small">Am ${fmtDate(monthEnd(month))}</span><b class=${expected < 0 ? 'negative' : ''}>${euro(expected)}</b></div>`}
+          <div class="tile"><span class="muted small">Bezahlt</span><b>${done.length} von ${items.length}</b></div>
+          <div class="tile"><span class="muted small">Noch offen</span><b class=${open.some((i) => i.status === 'overdue') ? 'negative' : ''}>${euro(sum(open.map((i) => i.amount)))}</b></div>
         </div>
       <//>
       ${!items.length && html`<${Section}><div class="row muted">Keine wiederkehrenden Zahlungen in diesem Monat${accountId ? ' für dieses Konto' : ''}.</div><//>`}
       ${items.length > 0 && html`
-        <${Section} footer="Der Stand am Monatsende rechnet alle noch offenen Zahlungen ein; Abgehaktes ist schon im Kontostand. ✓ grün = per Import gebucht (fest). ✓ umrandet = von dir abgehakt – nochmal tippen entfernt den Haken. Kommt der Umsatz später per Import, ersetzt er den abgehakten.">
+        <${Section} footer="Der Stand am Monatsende rechnet alle noch offenen Zahlungen ein; Abgehaktes ist im aktuellen Stand schon abgezogen. ✓ grün = per Import gebucht (fest). ✓ umrandet = von dir abgehakt – nochmal tippen entfernt den Haken. Kommt der Umsatz später per Import, ersetzt er den abgehakten.">
           ${items.map((item) => html`<${PlanRow} item=${item} showAccount=${!accountId && state.accounts.length > 1} />`)}
         <//>`}
     <//>`;
