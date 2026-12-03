@@ -86,6 +86,8 @@ export function BankSetupSheet({ close }) {
   const [testing, setTesting] = useState(false);
 
   useEffect(() => {
+    // Zugangscode sofort merken, damit er beim erneuten Öffnen gleich bleibt
+    if (!config.token) setSetting('bankToken', token);
     fetch('./bank-worker.js').then((r) => r.text()).then(setWorkerCode).catch(() => setWorkerCode(null));
   }, []);
 
@@ -145,7 +147,7 @@ export function BankSetupSheet({ close }) {
           <span class="muted small">Die Datei wird nur zum Kopieren gelesen und nicht gespeichert.</span></span>
         <//>
         ${pem && html`<${Row} onClick=${() => copy(pem, 'Schlüssel')} chevron=${false}><span class="grow link-text">Schlüssel kopieren</span><//>`}
-        <${TextInput} label="APP_TOKEN" value=${token} onInput=${setToken} />
+        <${TextInput} label="APP_TOKEN" value=${token} onInput=${(v) => { setToken(v); setSetting('bankToken', v.trim()); }} />
         <${Row} onClick=${() => copy(token, 'Zugangscode')} chevron=${false}><span class="grow link-text">Zugangscode kopieren</span><//>
       <//>
 
