@@ -17,14 +17,14 @@ import { AccountSwitch, inSelection, selectedAccountId } from './account-filter.
 
 export const transactionTitle = (t) => t.counterparty || t.purpose || (t.amount < 0 ? 'Ausgabe' : 'Eingang');
 
-export function TransactionRow({ t }) {
+export function TransactionRow({ t, showDate = false }) {
   const hasReceipt = state.receipts.some((r) => r.transactionId === t.id);
   return html`
     <${Row} href=${link('umsatz', t.id)}>
       <${CategoryIcon} id=${t.category} />
       <span class="grow ellipsis">
         <span class="ellipsis">${transactionTitle(t)}</span>
-        <span class="muted small ellipsis">${t.purpose || category(t.category).name}</span>
+        <span class="muted small ellipsis">${showDate ? `${fmtDate(t.date)} · ` : ''}${t.purpose || category(t.category).name}</span>
       </span>
       ${hasReceipt && html`<span class="muted" title="Beleg vorhanden">📎</span>`}
       <${Amount} value=${t.amount} />
