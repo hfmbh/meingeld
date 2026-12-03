@@ -10,7 +10,7 @@ import { category } from '../logic/categories.js';
 import { detect, normalizedKey } from '../logic/detector.js';
 import { detectIncome } from '../logic/forecast.js';
 import {
-  accountById, assignContractManually, contractAccountId, contractAmountOn, deleteTransaction, markPaid, markPaidRecurring, paymentBase,
+  accountById, assignContractManually, balance, contractAccountId, contractAmountOn, deleteTransaction, markPaid, markPaidRecurring, paymentBase,
   state, transactionsOfContract,
 } from '../store.js';
 import { chooseAction, link, toast } from '../ui.js';
@@ -160,6 +160,18 @@ export function PaymentPlan() {
   const done = items.filter((i) => i.status === 'booked' || i.status === 'checked');
   const open = items.filter((i) => i.status === 'open' || i.status === 'overdue');
   const max = monthKey(addMonths(today(), 12));
+  const current = monthKey(today());
+  const accounts = selectedAccounts(accountId);
+  const nowBalance = sum(accounts.map(balance));
+  // Erwarteter Stand am Monatsende: heutiger Stand + alle noch offenen Zahlungen bis dahin
+  let expected = null;
+  if (month >= current) {
+    expected = nowBalance;
+    for (let m = current; m <= month; m = monthKey(addMonths(`${m}-01`, 1))) {
+      const list = m === month ? items : monthPlan(m, accountId);
+      expected += sum(list.filter((i) => i.status === 'open' || i.status === 'overdue').map((i) => i.amount));
+    }
+  }
   return html`
     <${Page} title="Zahlungsplan" backTo="umsaetze" backLabel="Umsätze">
       <${AccountSwitch} />
@@ -173,10 +185,14 @@ export function PaymentPlan() {
           <div class="tile"><span class="muted small">Bezahlt</span><b>${done.length} von ${items.length}</b></div>
           <div class="tile"><span class="muted small">Noch offen</span><b class=${open.some((i) => i.status === 'overdue') ? 'negative' : ''}>${euro(sum(open.map((i) => i.amount)))}</b></div>
         </div>
+        <div class="row tiles">
+          <div class="tile"><span class="muted small">Kontostand heute</span><b class=${nowBalance < 0 ? 'negative' : ''}>${euro(nowBalance)}</b></div>
+          ${expected !== null && html`<div class="tile"><span class="muted small">Am ${fmtDate(monthEnd(month))}</span><b class=${expected < 0 ? 'negative' : ''}>${euro(expected)}</b></div>`}
+        </div>
       <//>
       ${!items.length && html`<${Section}><div class="row muted">Keine wiederkehrenden Zahlungen in diesem Monat${accountId ? ' für dieses Konto' : ''}.</div><//>`}
       ${items.length > 0 && html`
-        <${Section} footer="✓ grün = per Import gebucht (fest). ✓ umrandet = von dir abgehakt – nochmal tippen entfernt den Haken. Kommt der Umsatz später per Import, ersetzt er den abgehakten.">
+        <${Section} footer="Der Stand am Monatsende rechnet alle noch offenen Zahlungen ein; Abgehaktes ist schon im Kontostand. ✓ grün = per Import gebucht (fest). ✓ umrandet = von dir abgehakt – nochmal tippen entfernt den Haken. Kommt der Umsatz später per Import, ersetzt er den abgehakten.">
           ${items.map((item) => html`<${PlanRow} item=${item} showAccount=${!accountId && state.accounts.length > 1} />`)}
         <//>`}
     <//>`;
