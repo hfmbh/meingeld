@@ -489,3 +489,17 @@ details summary { cursor: pointer; color: var(--tint); }
 .row-with-action { display: flex; align-items: center; gap: 4px; padding-right: 12px; position: relative; }
 .row-with-action > .row { flex: 1; min-width: 0; }
 .group > .row-with-action + .row-with-action::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; border-top: 0.5px solid var(--separator); }
+
+/* Vorschau: Kontostand-Verlauf */
+.chart-block { gap: 6px; align-items: stretch; }
+.chart-readout { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.chart-readout b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.balance-chart { width: 100%; height: auto; display: block; touch-action: pan-y; cursor: crosshair; }
+.balance-chart .line { fill: none; stroke: var(--tint); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.balance-chart .grid { stroke: var(--separator); stroke-width: 1; }
+.balance-chart .zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.balance-chart .limit { stroke: var(--red); stroke-width: 1; stroke-dasharray: 4 3; }
+.balance-chart .axis { fill: var(--muted); font-size: 10px; }
+.balance-chart .crosshair { stroke: var(--muted); stroke-width: 1; }
+.balance-chart .dot { fill: var(--tint); stroke: var(--card); stroke-width: 2; }
+.balance-chart .min-dot { fill: var(--card); stroke: var(--text); stroke-width: 2; }
