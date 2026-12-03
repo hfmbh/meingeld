@@ -188,6 +188,18 @@ export function markPaid(c, date, accountId) {
   return t;
 }
 
+/** Wiederkehrende Zahlung ohne Vertrag (z. B. Dauerauftrag) abhaken */
+export function markPaidRecurring(d, date, accountId, amount) {
+  const t = {
+    id: `${accountId}:plan-${d.key.replace(/\s+/g, '_')}-${date}`, accountId, date, amount: round2(amount),
+    counterparty: d.counterparty, counterpartyIban: d.counterpartyIban || null, reference: null, purpose: d.purpose,
+    category: d.category, categoryManual: true, manual: true, planned: true, standingOrder: !!d.standingOrder, note: null,
+    contractId: null, contractManual: false,
+  };
+  save('transactions', t);
+  return t;
+}
+
 export const receiptMatchInfo = (r) => ({
   text: r.text || '', issuer: r.issuer, amount: r.amount, date: r.documentDate, dueDate: r.dueDate,
   invoiceNumber: r.invoiceNumber, contractNumber: r.contractNumber, customerNumber: r.customerNumber, iban: r.iban,
