@@ -2,14 +2,14 @@
 // App-Dateien: zuerst aus dem Cache, im Hintergrund aktualisieren (stale-while-revalidate).
 // Große Bibliotheken (Texterkennung, PDF) werden beim ersten Gebrauch geladen und dann zwischengespeichert.
 
-const VERSION = 'meingeld-v20';
+const VERSION = 'meingeld-v21';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/version.js', 'js/lib.js', 'js/ui.js', 'js/util.js', 'js/store.js', 'js/components.js', 'js/ocr.js', 'js/demo.js',
   'js/logic/categories.js', 'js/logic/categorizer.js', 'js/logic/csv.js', 'js/logic/detector.js', 'js/logic/invoice.js',
   'js/logic/matcher.js', 'js/logic/terms.js', 'js/logic/statement.js', 'js/logic/bank.js', 'js/bank.js', 'js/logic/forecast.js',
   'js/views/dashboard.js', 'js/views/transactions.js', 'js/views/contracts.js', 'js/views/receipts.js',
-  'js/views/utilities.js', 'js/views/accounts.js', 'js/views/bank.js', 'js/views/forecast.js', 'js/views/planned.js',
+  'js/views/utilities.js', 'js/views/accounts.js', 'js/views/bank.js', 'js/views/forecast.js', 'js/views/planned.js', 'js/views/account-filter.js', 'js/logic/plan.js',
   'vendor/preact.module.js', 'vendor/hooks.module.js', 'vendor/htm.module.js',
   'icons/icon-192.png', 'icons/apple-touch-icon.png',
 ];

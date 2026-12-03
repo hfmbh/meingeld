@@ -9,6 +9,7 @@ import { AccountEditor, ImportSheet } from './accounts.js';
 import { loadDemo } from '../demo.js';
 import { loanStatus } from './contracts.js';
 import { ForecastHero, UpcomingPayments } from './forecast.js';
+import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 import { bankConfigured, bankSessions, daysLeft } from '../bank.js';
 
 export function MonthPicker({ month, onChange }) {
@@ -53,23 +54,24 @@ export function Dashboard() {
       <//>`;
   }
 
-  const included = state.accounts.filter((a) => a.included !== false);
+  const accountId = selectedAccountId();
+  const included = selectedAccounts(accountId);
   const total = sum(included.map(balance));
-  const monthTx = state.transactions.filter((t) => isIncluded(t) && monthKey(t.date) === month && countsInStatistics(t.category));
+  const monthTx = state.transactions.filter((t) => inSelection(t, accountId) && monthKey(t.date) === month && countsInStatistics(t.category));
   const income = sum(monthTx.filter((t) => t.amount > 0).map((t) => t.amount));
   const expenses = sum(monthTx.filter((t) => t.amount < 0).map((t) => t.amount));
   const byCategory = Object.entries(
     monthTx.filter((t) => t.amount < 0).reduce((acc, t) => ({ ...acc, [t.category]: (acc[t.category] || 0) - t.amount }), {}),
   ).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
 
-  const active = state.contracts.filter(contractActive);
-  const deadlines = upcomingDeadlines(30);
+  const active = state.contracts.filter((c) => contractActive(c) && contractInSelection(c, accountId));
+  const deadlines = upcomingDeadlines(30).filter(({ contract }) => contractInSelection(contract, accountId));
   const loans = active.map(loanStatus).filter((l) => l && l.remaining !== null);
   // Vertragsdokumente brauchen keine einzelne Zahlung
   const openReceipts = state.receipts.filter((r) => !r.contractId || (!r.transactionId && r.kind !== 'contract')).length;
   const lastBackup = setting('lastBackup');
   const needsBackup = (state.transactions.length || state.receipts.length) && (!lastBackup || daysBetween(lastBackup, today()) > 30);
-  const recent = [...state.transactions].filter(isIncluded).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 5);
+  const recent = [...state.transactions].filter((t) => inSelection(t, accountId)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 5);
 
   const [allCategories, setAllCategories] = useState(false);
   const shownCategories = allCategories ? byCategory : byCategory.slice(0, 5);
@@ -79,6 +81,7 @@ export function Dashboard() {
   return html`
     <${Page} title="Übersicht">
       <${InstallHint} />
+      <${AccountSwitch} />
       <${ForecastHero} total=${total} accounts=${included.length} />
       <${UpcomingPayments} />
 

@@ -12,7 +12,8 @@ import { back, confirmDestructive, link, openSheet } from '../ui.js';
 import { euro, fmtDate, fmtDay, fmtMonth, round2, sum, today } from '../util.js';
 import { ContractEditor, ContractPicker } from './contracts.js';
 import { ReceiptCaptureButton, ReceiptRow } from './receipts.js';
-import { PlannedSection } from './planned.js';
+import { PlanSummaryRow } from './planned.js';
+import { AccountSwitch, inSelection, selectedAccountId } from './account-filter.js';
 
 export const transactionTitle = (t) => t.counterparty || t.purpose || (t.amount < 0 ? 'Ausgabe' : 'Eingang');
 
@@ -34,18 +35,12 @@ export function TransactionsList({ params }) {
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState(params.kategorie || null);
   const [month, setMonth] = useState(params.monat || null);
-  const [accountId, setAccountIdState] = useState(() => {
-    const saved = params.konto || (() => { try { return localStorage.getItem('mg-account-filter'); } catch { return null; } })();
-    return saved && accountById(saved) ? saved : null;
-  });
-  const setAccountId = (id) => {
-    setAccountIdState(id);
-    try { if (id) localStorage.setItem('mg-account-filter', id); else localStorage.removeItem('mg-account-filter'); } catch { /* privat */ }
-  };
+  const accountId = params.konto && accountById(params.konto) ? params.konto : selectedAccountId();
+
 
   const q = search.trim().toLowerCase();
   const list = state.transactions.filter((t) => {
-    if (accountId ? t.accountId !== accountId : !isIncluded(t)) return false;
+    if (!inSelection(t, accountId)) return false;
     if (cat && t.category !== cat) return false;
     if (month && !t.date.startsWith(month)) return false;
     if (!q) return true;
@@ -65,9 +60,7 @@ export function TransactionsList({ params }) {
   return html`
     <${Page} title=${title} backTo=${params.kategorie ? '' : undefined}
       actions=${html`<button class="icon-btn" aria-label="Umsatz hinzufügen" disabled=${!state.accounts.length} onClick=${() => openSheet(TransactionEditor, { preset: cat, accountId })}>＋</button>`}>
-      ${state.accounts.length > 1 && html`
-        <div class="account-switch"><${Segmented} value=${accountId || ''} onChange=${(v) => setAccountId(v || null)}
-          options=${[{ value: '', label: 'Alle' }, ...state.accounts.map((a) => ({ value: a.id, label: a.name }))]} /></div>`}
+      <${AccountSwitch} />
       ${accountId && html`<div class="filter-note">Kontostand ${accountById(accountId)?.name}: <b>${euro(balance(accountById(accountId)))}</b></div>`}
       <div class="toolbar">
         <input type="search" class="search" placeholder="Empfänger, Zweck, Betrag …" value=${search} onInput=${(e) => setSearch(e.target.value)} aria-label="Suchen" />
@@ -77,7 +70,7 @@ export function TransactionsList({ params }) {
         </select>
       </div>
       ${month && html`<div class="filter-note">${fmtMonth(month)} · <button class="link small" onClick=${() => setMonth(null)}>alle Monate</button></div>`}
-      ${!q && !cat && !month && html`<${PlannedSection} accountId=${accountId} />`}
+      ${!q && !cat && !month && html`<${PlanSummaryRow} />`}
       ${!list.length && html`<${Empty} icon="🗂️" title=${q ? 'Keine Treffer' : 'Keine Umsätze'}
         text=${q ? '' : 'Importiere eine CSV-Datei unter „Konten“ oder tippe auf ＋, um einen Umsatz einzutragen.'} />`}
       ${days.map((d) => html`

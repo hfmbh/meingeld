@@ -8,12 +8,13 @@ import { ReceiptDetail, ReceiptsList } from './views/receipts.js';
 import { Utilities } from './views/utilities.js';
 import { AccountDetail, Accounts, Budgets } from './views/accounts.js';
 import { Forecast } from './views/forecast.js';
+import { PaymentPlan } from './views/planned.js';
 import { autoSync, handleBankRedirect } from './views/bank.js';
 import { pendingRedirect } from './bank.js';
 
 const TABS = [
   { route: '', label: 'Übersicht', icon: 'M3 12a9 9 0 1 0 9-9v9H3Z M13 2.5A9 9 0 0 1 21.5 11H13V2.5Z', match: ['', 'nebenkosten', 'budgets', 'vorschau'] },
-  { route: 'umsaetze', label: 'Umsätze', icon: 'M4 6h16M4 12h16M4 18h10', match: ['umsaetze', 'umsatz'] },
+  { route: 'umsaetze', label: 'Umsätze', icon: 'M4 6h16M4 12h16M4 18h10', match: ['umsaetze', 'umsatz', 'zahlungsplan'] },
   { route: 'vertraege', label: 'Verträge', icon: 'M7 3h7l5 5v13H7V3Z M14 3v5h5 M10 13h6 M10 17h6', match: ['vertraege', 'vertrag'] },
   { route: 'belege', label: 'Belege', icon: 'M4 8V5a1 1 0 0 1 1-1h3 M16 4h3a1 1 0 0 1 1 1v3 M20 16v3a1 1 0 0 1-1 1h-3 M8 20H5a1 1 0 0 1-1-1v-3 M8 9h8 M8 13h8 M8 17h5', match: ['belege', 'beleg'] },
   { route: 'konten', label: 'Konten', icon: 'M3 10 12 4l9 6 M5 10v8 M9.5 10v8 M14.5 10v8 M19 10v8 M3 20h18', match: ['konten', 'konto'] },
@@ -31,6 +32,7 @@ function route(r) {
     case 'nebenkosten': return html`<${Utilities} />`;
     case 'budgets': return html`<${Budgets} />`;
     case 'vorschau': return html`<${Forecast} />`;
+    case 'zahlungsplan': return html`<${PaymentPlan} />`;
     case 'konten': return html`<${Accounts} />`;
     case 'konto': return html`<${AccountDetail} key=${r.id} id=${r.id} />`;
     default: return html`<${Dashboard} />`;

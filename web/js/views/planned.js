@@ -1,77 +1,183 @@
-// Geplante Zahlungen aus Verträgen: im Voraus sehen und bei Konten ohne Bankabruf abhaken
+// Zahlungsplan: alle wiederkehrenden Zahlungen eines Monats als Checkliste –
+// Verträge und Zahlungen ohne Vertrag (Daueraufträge, regelmäßige Lastschriften, Gehalt).
+// Per Import (CSV, PDF, Bank) gebuchte Zahlungen sind fest abgehakt; offene lassen sich abhaken
+// und selbst gesetzte Haken wieder entfernen.
 
 import { html, useState } from '../lib.js';
-import { CategoryIcon, Row, Section } from '../components.js';
-import { occurrences } from '../logic/forecast.js';
-import { bankSessions } from '../bank.js';
-import { accountById, contractAccountId, contractActive, contractAmountOn, markPaid, nextPayment, overduePayments, state } from '../store.js';
+import { Page, Row, Section } from '../components.js';
+import { dueDates, matchDue, tolerance } from '../logic/plan.js';
+import { category } from '../logic/categories.js';
+import { detect, normalizedKey } from '../logic/detector.js';
+import { detectIncome } from '../logic/forecast.js';
+import {
+  accountById, assignContractManually, contractAccountId, contractAmountOn, deleteTransaction, markPaid, markPaidRecurring, paymentBase,
+  state, transactionsOfContract,
+} from '../store.js';
 import { chooseAction, link, toast } from '../ui.js';
-import { addDays, daysBetween, euro, fmtDate, fmtRelative, today } from '../util.js';
+import { addDays, addMonths, daysBetween, euro, fmtDate, fmtMonth, monthKey, startOfMonth, sum, today } from '../util.js';
+import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 
-/** Konten, deren Umsätze automatisch per Bank kommen */
-export const bankLinkedAccountIds = () => new Set(bankSessions().flatMap((s) => s.accounts.map((a) => a.accountId).filter(Boolean)));
+const monthEnd = (key) => addDays(startOfMonth(addMonths(`${key}-01`, 1)), -1);
+const statusOf = (payment, date, now) => (payment ? (payment.planned ? 'checked' : 'booked') : date < now ? 'overdue' : 'open');
 
-/** Offene und kommende Vertragszahlungen; accountId = nur für dieses Konto */
-export function plannedPayments({ accountId = null, days = 31, now = today() } = {}) {
-  const linked = bankLinkedAccountIds();
+/** Alle wiederkehrenden Termine eines Monats mit Status */
+export function monthPlan(key, accountId = selectedAccountId()) {
+  const from = `${key}-01`;
+  const to = monthEnd(key);
+  const now = today();
   const items = [];
-  for (const c of state.contracts.filter(contractActive)) {
+
+  // 1. Verträge
+  for (const c of state.contracts) {
     if (!c.amount && !c.schedule?.length) continue;
-    const acc = contractAccountId(c);
-    if (accountId && acc !== accountId) continue;
-    const auto = !!acc && linked.has(acc);
-    const base = { contract: c, accountId: acc, auto };
-    // Überfällig nur bei Konten ohne Bankabruf – dort muss man selbst abhaken
-    if (!auto) for (const date of overduePayments(c, now)) items.push({ ...base, date, amount: contractAmountOn(c, date), overdue: true });
-    const series = [{ key: c.id, name: c.name, amount: contractAmountOn(c, nextPayment(c)), interval: c.interval, next: nextPayment(c), endDate: c.endDate, schedule: c.schedule?.length ? c.schedule : null, category: c.category, contractId: c.id }];
-    for (const o of occurrences(series, now, addDays(now, days))) items.push({ ...base, date: o.date, amount: contractAmountOn(c, o.date), overdue: false });
+    if (c.endDate && c.endDate < from) continue;
+    if (!contractInSelection(c, accountId)) continue;
+    const dates = dueDates({
+      anchor: paymentBase(c), intervalId: c.interval, from, to,
+      startDate: c.startDate, endDate: c.endDate, schedule: c.schedule?.length ? c.schedule : null,
+    });
+    if (!dates.length) continue;
+    const sign = category(c.category).income ? 1 : -1;
+    // Zahlungen rund um den Monat (Toleranz), damit z. B. eine am 30. gebuchte Zahlung für den 1. zählt
+    const tol = tolerance(c.interval);
+    const payments = transactionsOfContract(c.id).filter((t) => t.date >= addDays(from, -tol) && t.date <= addDays(to, tol));
+    for (const { date, payment } of matchDue(dates, payments, { tol, sign })) {
+      items.push({
+        kind: 'contract', contract: c, name: c.name, category: c.category, href: link('vertrag', c.id), interval: c.interval,
+        date, payment, amount: payment ? payment.amount : contractAmountOn(c, date),
+        status: statusOf(payment, date, now), accountId: payment?.accountId || contractAccountId(c),
+      });
+    }
+  }
+
+  // 2. Wiederkehrend ohne Vertrag (Daueraufträge, regelmäßige Lastschriften und Eingänge)
+  const free = state.transactions.filter((t) => !t.contractId && inSelection(t, accountId));
+  const real = free.filter((t) => !t.planned);
+  const recurring = [...detect(real, now).map((d) => ({ ...d, sign: -1 })), ...detectIncome(real, now).map((d) => ({ ...d, sign: 1 }))];
+  // Umbuchungen zwischen den gewählten eigenen Konten nicht als Zahlung zeigen
+  const ownIbans = new Set(selectedAccounts(accountId).filter((a) => a?.iban).map((a) => a.iban.replace(/\s/g, '').toUpperCase()));
+  for (const d of recurring) {
+    if (d.counterpartyIban && ownIbans.has(d.counterpartyIban.toUpperCase())) continue;
+    const tol = tolerance(d.interval);
+    const dates = dueDates({ anchor: d.lastDate, intervalId: d.interval, from, to });
+    if (!dates.length) continue;
+    const payments = free.filter((t) => normalizedKey(t.counterparty, t.purpose) === d.key && t.date >= addDays(from, -tol) && t.date <= addDays(to, tol));
+    for (const { date, payment } of matchDue(dates, payments, { tol, sign: d.sign })) {
+      items.push({
+        kind: d.standingOrder ? 'standingOrder' : 'recurring', recurring: d, name: d.name, category: d.category,
+        href: link('umsatz', payment?.id || d.lastId), interval: d.interval,
+        date, payment, amount: payment ? payment.amount : d.sign * d.lastAmount,
+        status: statusOf(payment, date, now), accountId: payment?.accountId || d.accountId,
+      });
+    }
   }
   return items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
-async function check(item, fallbackAccountId) {
-  let accountId = item.accountId || fallbackAccountId;
-  if (!accountId) {
-    const options = state.accounts.filter((a) => !bankLinkedAccountIds().has(a.id)).map((a) => ({ label: a.name, value: a.id }));
-    accountId = options.length === 1 ? options[0].value : await chooseAction(`Von welchem Konto wurde „${item.contract.name}“ bezahlt?`, options);
-    if (!accountId) return;
-  }
-  markPaid(item.contract, item.date, accountId);
-  toast(`${item.contract.name} als bezahlt eingetragen`);
+async function chooseAccount(item) {
+  const accountId = item.accountId || selectedAccountId();
+  if (accountId) return accountId;
+  const options = state.accounts.map((a) => ({ label: a.name, value: a.id }));
+  return options.length === 1 ? options[0].value : chooseAction(`Von welchem Konto wird „${item.name}“ bezahlt?`, options);
 }
 
-function PlannedRow({ item, accountId }) {
-  const c = item.contract;
-  const diff = daysBetween(today(), item.date);
-  const when = item.overdue ? `überfällig seit ${fmtDate(item.date)}` : `${fmtRelative(item.date)} · ${fmtDate(item.date)}`;
-  const account = !accountId && item.accountId ? accountById(item.accountId)?.name : null;
+async function toggle(item) {
+  if (item.status === 'booked') {
+    toast('Bereits gebucht – der Haken bleibt');
+    return;
+  }
+  if (item.status === 'checked') {
+    deleteTransaction(item.payment);
+    toast(`Haken bei ${item.name} entfernt`);
+    return;
+  }
+  if (item.kind === 'contract') {
+    // Schon importiert, aber nicht zugeordnet? Dann lieber zuordnen statt doppelt buchen
+    const c = item.contract;
+    const expected = item.amount;
+    const candidate = state.transactions.find((t) => !t.contractId && !t.planned && Math.sign(t.amount) === Math.sign(expected)
+      && Math.abs(t.amount - expected) <= Math.max(0.01, Math.abs(expected) * 0.02)
+      && Math.abs(daysBetween(item.date, t.date)) <= tolerance(c.interval) && (!item.accountId || t.accountId === item.accountId));
+    if (candidate) {
+      const choice = await chooseAction(`Gefunden: ${candidate.counterparty || candidate.purpose || 'Umsatz'} am ${fmtDate(candidate.date)} über ${euro(candidate.amount)}`, [
+        { label: 'Diesen Umsatz dem Vertrag zuordnen', value: 'assign' },
+        { label: 'Trotzdem abhaken', value: 'check' },
+      ]);
+      if (!choice) return;
+      if (choice === 'assign') { assignContractManually(candidate, c.id); toast(`Umsatz ${c.name} zugeordnet`); return; }
+    }
+  }
+  const accountId = await chooseAccount(item);
+  if (!accountId) return;
+  if (item.kind === 'contract') markPaid(item.contract, item.date, accountId);
+  else markPaidRecurring(item.recurring, item.date, accountId, item.amount);
+}
+
+const KIND_TEXT = { contract: '', standingOrder: 'Dauerauftrag · ', recurring: 'regelmäßig · ' };
+const STATUS_TEXT = {
+  booked: (i) => `gebucht am ${fmtDate(i.payment.date)}`,
+  checked: (i) => `abgehakt · fällig ${fmtDate(i.date)}`,
+  overdue: (i) => `überfällig seit ${fmtDate(i.date)}`,
+  open: (i) => `fällig ${fmtDate(i.date)}`,
+};
+
+function PlanRow({ item, showAccount }) {
+  const done = item.status === 'booked' || item.status === 'checked';
+  const account = showAccount && item.accountId ? accountById(item.accountId)?.name : null;
+  const label = item.status === 'booked' ? `${item.name}: bereits gebucht` : done ? `Haken bei ${item.name} entfernen` : `${item.name} am ${fmtDate(item.date)} abhaken`;
   return html`
-    <div class="row planned-row">
-      <a class="planned-main" href=${link('vertrag', c.id)}>
-        <${CategoryIcon} id=${c.category} size=${30} />
-        <span class="grow ellipsis"><span class="ellipsis">${c.name}</span>
-          <span class=${`small ${item.overdue ? 'negative' : diff <= 3 ? 'warning' : 'muted'}`}>${when}${account ? ` · ${account}` : ''}</span></span>
+    <div class=${`row plan-row ${done ? 'done' : ''}`}>
+      <button type="button" class=${`check ${item.status}`} aria-label=${label} aria-pressed=${done} disabled=${item.status === 'booked'}
+        onClick=${() => toggle(item)}>${done ? '✓' : ''}</button>
+      <a class="plan-main" href=${item.href}>
+        <span class="grow ellipsis"><span class="ellipsis">${item.name}</span>
+          <span class=${`small ${item.status === 'overdue' ? 'negative' : 'muted'}`}>${KIND_TEXT[item.kind]}${STATUS_TEXT[item.status](item)}${account ? ` · ${account}` : ''}</span></span>
         <span class=${`num ${item.amount > 0 ? 'positive' : ''}`}>${euro(item.amount)}</span>
       </a>
-      ${item.auto
-        ? html`<span class="auto-badge" title="Kommt automatisch per Bankabruf">🔄</span>`
-        : html`<button type="button" class="check-btn" aria-label=${`${c.name} am ${fmtDate(item.date)} als bezahlt abhaken`} onClick=${() => check(item, accountId)}>✓</button>`}
     </div>`;
 }
 
-/** Bereich „Geplant“ über der Umsatzliste */
-export function PlannedSection({ accountId }) {
-  const [all, setAll] = useState(false);
-  const items = plannedPayments({ accountId });
+/** Kurzzeile für die Umsatzseite */
+export function PlanSummaryRow() {
+  const items = monthPlan(monthKey(today()));
   if (!items.length) return null;
-  const overdue = items.filter((i) => i.overdue).length;
-  const shown = all ? items : items.slice(0, Math.max(5, overdue));
-  const manual = items.some((i) => !i.auto);
+  const done = items.filter((i) => i.status === 'booked' || i.status === 'checked').length;
+  const overdue = items.filter((i) => i.status === 'overdue').length;
   return html`
-    <${Section} header=${`Geplant · nächste 31 Tage${overdue ? ` · ${overdue} offen` : ''}`}
-      footer=${manual ? 'Mit ✓ abhaken, sobald bezahlt – der Kontostand stimmt dann sofort. Kommt der Umsatz später per Import, ersetzt er den abgehakten. 🔄 = kommt automatisch von der Bank.' : '🔄 = kommt automatisch per Bankabruf.'}>
-      ${shown.map((item) => html`<${PlannedRow} item=${item} accountId=${accountId} />`)}
-      ${items.length > shown.length && html`
-        <${Row} onClick=${() => setAll(true)} chevron=${false}><span class="grow link-text">Alle ${items.length} anzeigen</span><//>`}
+    <${Section}>
+      <${Row} href="#/zahlungsplan">
+        <span class="row-icon">✅</span>
+        <span class="grow">Zahlungsplan ${fmtMonth(monthKey(today())).split(' ')[0]}<br />
+          <span class=${`small ${overdue ? 'negative' : 'muted'}`}>${done} von ${items.length} bezahlt${overdue ? ` · ${overdue} überfällig` : ''}</span></span>
+      <//>
+    <//>`;
+}
+
+export function PaymentPlan() {
+  const [month, setMonth] = useState(monthKey(today()));
+  const accountId = selectedAccountId();
+  const items = monthPlan(month, accountId);
+  const done = items.filter((i) => i.status === 'booked' || i.status === 'checked');
+  const open = items.filter((i) => i.status === 'open' || i.status === 'overdue');
+  const max = monthKey(addMonths(today(), 12));
+  return html`
+    <${Page} title="Zahlungsplan" backTo="umsaetze" backLabel="Umsätze">
+      <${AccountSwitch} />
+      <${Section}>
+        <div class="row month-picker">
+          <button type="button" class="link" aria-label="Vorheriger Monat" onClick=${() => setMonth(monthKey(addMonths(`${month}-01`, -1)))}>‹</button>
+          <strong>${fmtMonth(month)}</strong>
+          <button type="button" class="link" aria-label="Nächster Monat" disabled=${month >= max} onClick=${() => setMonth(monthKey(addMonths(`${month}-01`, 1)))}>›</button>
+        </div>
+        <div class="row tiles">
+          <div class="tile"><span class="muted small">Bezahlt</span><b>${done.length} von ${items.length}</b></div>
+          <div class="tile"><span class="muted small">Noch offen</span><b class=${open.some((i) => i.status === 'overdue') ? 'negative' : ''}>${euro(sum(open.map((i) => i.amount)))}</b></div>
+        </div>
+      <//>
+      ${!items.length && html`<${Section}><div class="row muted">Keine wiederkehrenden Zahlungen in diesem Monat${accountId ? ' für dieses Konto' : ''}.</div><//>`}
+      ${items.length > 0 && html`
+        <${Section} footer="✓ grün = per Import gebucht (fest). ✓ umrandet = von dir abgehakt – nochmal tippen entfernt den Haken. Kommt der Umsatz später per Import, ersetzt er den abgehakten.">
+          ${items.map((item) => html`<${PlanRow} item=${item} showAccount=${!accountId && state.accounts.length > 1} />`)}
+        <//>`}
     <//>`;
 }

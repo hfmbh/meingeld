@@ -3,6 +3,7 @@ import { Amount, ContractIcon, Empty, Labeled, Page, Row, Section, Select, Sheet
 import { CATEGORIES, INTERVALS, UTILITY_KINDS, category, interval, utilityKind } from '../logic/categories.js';
 import { detect } from '../logic/detector.js';
 import { detectUtility } from '../logic/invoice.js';
+import { AccountSwitch, contractInSelection, inSelection, selectedAccountId } from './account-filter.js';
 import { evaluate, deadlineSoon } from '../logic/terms.js';
 import {
   assignContractManually, autoAssign, contractActive, contractById, contractMonthly, contractTerms, deleteContract, isIncluded, nextPayment,
@@ -137,9 +138,11 @@ export function TermsSummary({ terms }) {
 
 export function ContractsList() {
   const dismissed = new Set(setting('dismissedSuggestions', []));
-  const active = state.contracts.filter(contractActive);
-  const ended = state.contracts.filter((c) => !contractActive(c));
-  const free = state.transactions.filter((t) => isIncluded(t) && !t.contractId);
+  const accountId = selectedAccountId();
+  const mine = state.contracts.filter((c) => contractInSelection(c, accountId));
+  const active = mine.filter(contractActive);
+  const ended = mine.filter((c) => !contractActive(c));
+  const free = state.transactions.filter((t) => inSelection(t, accountId) && !t.contractId);
   const suggestions = detect(free).filter((s) => !dismissed.has(s.key));
   const deadlines = active.map((c) => ({ c, terms: contractTerms(c) })).filter(({ terms }) => deadlineSoon(terms, 60))
     .sort((a, b) => (a.terms.cancelBy < b.terms.cancelBy ? -1 : 1));
@@ -150,12 +153,15 @@ export function ContractsList() {
 
   const dismiss = (s) => setSetting('dismissedSuggestions', [...dismissed, s.key]);
   const adopt = (s) => openSheet(ContractEditor, {
-    prefill: { name: s.name, provider: s.name, category: s.category, amount: s.lastAmount, interval: s.interval, utilityKind: detectUtility(s.name) },
+    prefill: { name: s.name, provider: s.name, category: s.category, amount: s.lastAmount, interval: s.interval, utilityKind: detectUtility(s.name), accountId },
     paymentIds: s.paymentIds,
   });
 
   return html`
-    <${Page} title="Verträge" actions=${html`<button class="icon-btn" aria-label="Vertrag anlegen" onClick=${() => openSheet(ContractEditor, {})}>＋</button>`}>
+    <${Page} title="Verträge" actions=${html`<button class="icon-btn" aria-label="Vertrag anlegen" onClick=${() => openSheet(ContractEditor, { prefill: { accountId } })}>＋</button>`}>
+      <${AccountSwitch} />
+      ${accountId && state.contracts.length > 0 && !mine.length && !suggestions.length && html`
+        <${Section}><div class="row muted">Keine Verträge für dieses Konto. Im Vertrag unter Kosten → Konto lässt sich das Konto festlegen.</div><//>`}
       ${!state.contracts.length && !suggestions.length && html`
         <${Empty} icon="📄" title="Noch keine Verträge"
           text="Lege Verträge mit Vertragsnummer, Laufzeit und Kündigungsfrist an. Zahlungen und Rechnungen werden dann automatisch zugeordnet.">

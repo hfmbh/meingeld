@@ -508,11 +508,16 @@ details summary { cursor: pointer; color: var(--tint); }
 .hero { color: inherit; text-decoration: none; gap: 4px; }
 .hero-forecast { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--separator); width: 100%; }
 
-/* Umsätze: Kontoauswahl und geplante Zahlungen */
+/* Kontoauswahl (alle Seiten) */
 .account-switch { margin: 6px 0 4px; overflow-x: auto; }
 .account-switch .segmented button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.planned-row { gap: 10px; }
-.planned-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; color: inherit; text-decoration: none; }
-.check-btn { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--tint); background: transparent; color: var(--tint); font-size: 17px; font-weight: 700; cursor: pointer; }
-.check-btn:active { background: var(--tint); color: var(--card); }
-.auto-badge { flex: none; width: 34px; text-align: center; opacity: 0.7; }
+
+/* Zahlungsplan */
+.plan-row { gap: 12px; }
+.plan-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.check { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--muted); background: transparent; color: var(--tint);
+  font-size: 16px; font-weight: 700; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.check.overdue { border-color: var(--red); }
+.check.checked { border-color: var(--tint); }
+.check.booked { border-color: var(--tint); background: var(--tint); color: var(--card); cursor: default; opacity: 1; }
+.plan-row.done .plan-main .ellipsis > .ellipsis { color: var(--muted); }
