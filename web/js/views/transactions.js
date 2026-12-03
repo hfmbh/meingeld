@@ -13,6 +13,7 @@ import { euro, fmtDate, fmtDay, fmtMonth, round2, sum, today } from '../util.js'
 import { ContractEditor, ContractPicker } from './contracts.js';
 import { ReceiptCaptureButton, ReceiptRow } from './receipts.js';
 import { PlanSummaryRow } from './planned.js';
+import { DuplicatesRow, visiblePairs } from './duplicates.js';
 import { AccountSwitch, inSelection, selectedAccountId } from './account-filter.js';
 
 export const transactionTitle = (t) => t.counterparty || t.purpose || (t.amount < 0 ? 'Ausgabe' : 'Eingang');
@@ -70,6 +71,7 @@ export function TransactionsList({ params }) {
         </select>
       </div>
       ${month && html`<div class="filter-note">${fmtMonth(month)} · <button class="link small" onClick=${() => setMonth(null)}>alle Monate</button></div>`}
+      ${!q && !cat && !month && visiblePairs().length > 0 && html`<${Section}><${DuplicatesRow} /><//>`}
       ${!q && !cat && !month && html`<${PlanSummaryRow} />`}
       ${!list.length && html`<${Empty} icon="🗂️" title=${q ? 'Keine Treffer' : 'Keine Umsätze'}
         text=${q ? '' : 'Importiere eine CSV-Datei unter „Konten“ oder tippe auf ＋, um einen Umsatz einzutragen.'} />`}

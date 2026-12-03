@@ -9,7 +9,7 @@ const SHELL = [
   'js/logic/categories.js', 'js/logic/categorizer.js', 'js/logic/csv.js', 'js/logic/detector.js', 'js/logic/invoice.js',
   'js/logic/matcher.js', 'js/logic/terms.js', 'js/logic/statement.js', 'js/logic/bank.js', 'js/bank.js', 'js/logic/forecast.js',
   'js/views/dashboard.js', 'js/views/transactions.js', 'js/views/contracts.js', 'js/views/receipts.js',
-  'js/views/utilities.js', 'js/views/accounts.js', 'js/views/bank.js', 'js/views/forecast.js', 'js/views/planned.js', 'js/views/account-filter.js', 'js/logic/plan.js', 'js/logic/backup.js', 'js/backup-folder.js', 'js/logic/vehicles.js', 'js/views/vehicles.js',
+  'js/views/utilities.js', 'js/views/accounts.js', 'js/views/bank.js', 'js/views/forecast.js', 'js/views/planned.js', 'js/views/account-filter.js', 'js/logic/plan.js', 'js/logic/backup.js', 'js/backup-folder.js', 'js/logic/vehicles.js', 'js/views/vehicles.js', 'js/logic/duplicates.js', 'js/views/duplicates.js',
   'vendor/preact.module.js', 'vendor/hooks.module.js', 'vendor/htm.module.js',
   'icons/icon-192.png', 'icons/apple-touch-icon.png',
 ];
