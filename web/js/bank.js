@@ -33,7 +33,12 @@ async function call(method, path, body, config = bankConfig()) {
     throw new BankError('Der Worker ist nicht erreichbar. Stimmt die Adresse, und bist du online?');
   }
   const data = await response.json().catch(() => ({}));
-  if (response.status === 401) throw new BankError('Der Zugangscode passt nicht zum Worker (APP_TOKEN).');
+  // 401 vom Worker selbst = falscher Zugangscode; 401/403 von der Bank-Schnittstelle = Freigabe abgelaufen oder nicht erlaubt
+  if (response.status === 401 && data.error === 'Zugangscode falsch') throw new BankError('Der Zugangscode passt nicht zum Worker (APP_TOKEN).');
+  if (response.status === 401 || response.status === 403) {
+    const detail = data.message || data.error || '';
+    throw new BankError(`Die Bank hat den Zugriff abgelehnt – vermutlich ist die Freigabe abgelaufen. Bitte die Bank neu verbinden.${detail ? ` (${typeof detail === 'string' ? detail : JSON.stringify(detail)})` : ''}`);
+  }
   if (!response.ok) {
     const detail = data.message || data.error || data.detail || (typeof data === 'string' ? data : '');
     throw new BankError(`Fehler ${response.status}${detail ? `: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
@@ -108,12 +113,18 @@ export async function finishAuthorization(code) {
     createdAt: new Date().toISOString(),
     accounts,
   };
-  // Konten der App über die IBAN zuordnen
+  // Erneuerung: frühere Verbindung derselben Bank ersetzen, Zuordnung und Abrufstand übernehmen
+  const previous = bankSessions().filter((s) => s.id !== session.id && s.bank === session.bank);
+  const sameIban = (x, y) => x && y && x.replace(/\s/g, '').toUpperCase() === y.replace(/\s/g, '').toUpperCase();
   for (const a of session.accounts) {
-    const match = a.iban && state.accounts.find((x) => x.iban && x.iban.replace(/\s/g, '').toUpperCase() === a.iban.toUpperCase());
+    const old = previous.flatMap((s) => s.accounts).find((o) => o.accountId && (sameIban(o.iban, a.iban) || o.uid === a.uid));
+    if (old && accountById(old.accountId)) { a.accountId = old.accountId; a.lastSync = old.lastSync; continue; }
+    // sonst Konten der App über die IBAN zuordnen
+    const match = state.accounts.find((x) => sameIban(x.iban, a.iban));
     if (match) a.accountId = match.id;
   }
-  saveSessions([...bankSessions().filter((s) => s.id !== session.id), session]);
+  const replaced = new Set(previous.map((s) => s.id));
+  saveSessions([...bankSessions().filter((s) => s.id !== session.id && !replaced.has(s.id)), session]);
   setSetting('bankPending', null);
   return session;
 }
@@ -148,6 +159,12 @@ async function fetchTransactions(uid, dateFrom) {
  * Neue Buchungen aller verbundenen Konten abrufen.
  * Umsätze, die schon (z. B. per CSV) vorhanden sind, werden erkannt und nicht doppelt angelegt.
  */
+/** Tage bis zum Ablauf der Freigabe (negativ = abgelaufen) */
+export function daysLeft(session, now = new Date()) {
+  if (!session.validUntil) return null;
+  return Math.floor((new Date(session.validUntil) - now) / 86400000);
+}
+
 export async function syncAll({ onProgress } = {}) {
   const sessions = bankSessions();
   const result = { added: 0, skipped: 0, accounts: 0, expired: [] };

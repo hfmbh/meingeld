@@ -3,7 +3,7 @@
 import { html, useEffect, useState } from '../lib.js';
 import { Labeled, Row, Section, Select, Sheet, TextInput } from '../components.js';
 import {
-  BankError, bankConfig, bankConfigured, bankSessions, clearRedirect, createAccountFor, finishAuthorization, linkAccount, listBanks,
+  BankError, bankConfig, daysLeft, bankConfigured, bankSessions, clearRedirect, createAccountFor, finishAuthorization, linkAccount, listBanks,
   newToken, pendingRedirect, redirectUrl, removeSession, startAuthorization, syncAll, testWorker,
 } from '../bank.js';
 import { setSetting, setting, state } from '../store.js';
@@ -59,7 +59,12 @@ export function BankSection() {
           <span class="row-icon">🏦</span>
           <span class="grow ellipsis"><span>${s.bank}</span>
             <span class="muted small">${s.accounts.filter((a) => a.accountId).length} von ${s.accounts.length} Konten zugeordnet${s.validUntil ? ` · Freigabe bis ${fmtDateLong(s.validUntil.slice(0, 10))}` : ''}</span></span>
-        <//>`)}
+        <//>
+        ${daysLeft(s) !== null && daysLeft(s) < 14 && html`
+          <${Row} onClick=${() => openSheet(BankPickerSheet, { query: s.bank })} chevron=${false}>
+            <span class="row-icon">⚠️</span>
+            <span class="grow danger">${daysLeft(s) < 0 ? `Freigabe abgelaufen – ${s.bank} neu verbinden` : `Freigabe läuft bald ab – jetzt erneuern`}</span>
+          <//>`}`)}
       ${configured && sessions.length > 0 && html`
         <${Row} onClick=${busy ? null : sync} chevron=${false}><span class="row-icon">🔄</span><span class="grow">${busy || 'Umsätze jetzt abrufen'}</span><//>`}
       ${configured && html`
@@ -154,10 +159,10 @@ export function BankSetupSheet({ close }) {
 
 // ---------- Bank auswählen ----------
 
-export function BankPickerSheet({ close }) {
+export function BankPickerSheet({ close, query: initialQuery = 'Sparkasse' }) {
   const [banks, setBanks] = useState(null);
   const [error, setError] = useState(null);
-  const [query, setQuery] = useState('Sparkasse');
+  const [query, setQuery] = useState(initialQuery);
   const [starting, setStarting] = useState(null);
 
   useEffect(() => {
