@@ -7,7 +7,7 @@ import { html, useState } from '../lib.js';
 import { Page, Row, Section } from '../components.js';
 import { dueDates, matchDue, tolerance } from '../logic/plan.js';
 import { category } from '../logic/categories.js';
-import { detect, normalizedKey } from '../logic/detector.js';
+import { detect, inSeries } from '../logic/detector.js';
 import { detectIncome } from '../logic/forecast.js';
 import {
   accountById, assignContractManually, balance, contractAccountId, contractAmountOn, deleteTransaction, markPaid, markPaidRecurring, paymentBase,
@@ -62,7 +62,7 @@ export function monthPlan(key, accountId = selectedAccountId()) {
     const tol = tolerance(d.interval);
     const dates = dueDates({ anchor: d.lastDate, intervalId: d.interval, from, to });
     if (!dates.length) continue;
-    const payments = free.filter((t) => normalizedKey(t.counterparty, t.purpose) === d.key && t.date >= addDays(from, -tol) && t.date <= addDays(to, tol));
+    const payments = free.filter((t) => inSeries(t, d) && t.date >= addDays(from, -tol) && t.date <= addDays(to, tol));
     for (const { date, payment } of matchDue(dates, payments, { tol, sign: d.sign })) {
       items.push({
         kind: d.standingOrder ? 'standingOrder' : 'recurring', recurring: d, name: d.name, category: d.category,

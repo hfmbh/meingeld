@@ -153,7 +153,7 @@ export function ContractsList() {
 
   const dismiss = (s) => setSetting('dismissedSuggestions', [...dismissed, s.key]);
   const adopt = (s) => openSheet(ContractEditor, {
-    prefill: { name: s.name, provider: s.name, category: s.category, amount: s.lastAmount, interval: s.interval, utilityKind: detectUtility(s.name), accountId },
+    prefill: { name: s.plate ? `${s.name} ${s.plate}` : s.name, provider: s.name, category: s.category, amount: s.lastAmount, interval: s.interval, utilityKind: detectUtility(s.name), accountId, plate: s.plate || '' },
     paymentIds: s.paymentIds,
   });
 
@@ -196,7 +196,7 @@ export function ContractsList() {
           ${suggestions.map((s) => html`
             <div class="row">
               <${CategoryIcon} id=${s.category} size=${32} />
-              <span class="grow ellipsis"><span class="ellipsis">${s.name}</span><span class="muted small">${s.standingOrder ? 'Dauerauftrag · ' : ''}${interval(s.interval).name} · ${s.paymentIds.length} Zahlungen · ${euro(s.lastAmount)}</span></span>
+              <span class="grow ellipsis"><span class="ellipsis">${s.name}${s.plate ? ` · 🚗 ${s.plate}` : ''}</span><span class="muted small">${s.standingOrder ? 'Dauerauftrag · ' : ''}${interval(s.interval).name} · ${s.paymentIds.length} Zahlungen · ${euro(s.lastAmount)}</span></span>
               <button class="icon-btn small" aria-label="Ausblenden" title="Kein Vertrag" onClick=${() => dismiss(s)}>✕</button>
               <button class="icon-btn" aria-label=${`${s.name} als Vertrag anlegen`} onClick=${() => adopt(s)}>＋</button>
             </div>`)}
@@ -339,11 +339,13 @@ export function ContractDetail({ id }) {
 
 // ---------- Editor ----------
 
+const VEHICLE_CATEGORIES = ['mobilitaet', 'versicherungen', 'steuern'];
+
 const emptyContract = {
   name: '', provider: '', category: 'sonstiges', utilityKind: null, contractNumber: '', customerNumber: '', iban: '', keywords: '',
   mandateReference: '', creditorId: '', loanTotal: null, installmentsCount: null, interestRate: null, finalRateAmount: null, schedule: null,
   amount: null, interval: 'monthly', startDate: null, minimumTermMonths: 0, renewalMonths: 1, noticePeriodMonths: 1, endDate: null,
-  cancelled: false, note: '', accountId: null,
+  cancelled: false, note: '', accountId: null, plate: '',
 };
 
 /** Vertrag anlegen/bearbeiten. Ergebnis (close): die Vertrags-ID. */
@@ -371,6 +373,7 @@ export function ContractEditor({ close, contract, prefill, paymentIds = [] }) {
       amount: Math.abs(c.amount || 0), interval: c.interval, startDate: c.startDate || null,
       minimumTermMonths: Number(c.minimumTermMonths), renewalMonths: Number(c.renewalMonths), noticePeriodMonths: Number(c.noticePeriodMonths),
       endDate: c.endDate || null, cancelled: !!c.endDate && !!c.cancelled, note: trim(c.note), accountId: c.accountId || null,
+      plate: trim(c.plate)?.toUpperCase() || null,
     };
     // Ratenkredit: endet automatisch nach der letzten Rate, keine Kündigung nötig
     if (data.category === 'kredite' && data.installmentsCount) {
@@ -396,6 +399,7 @@ export function ContractEditor({ close, contract, prefill, paymentIds = [] }) {
       <//>
       <${Section} header="Vertragsdaten" footer="Diese Angaben werden in Verwendungszwecken und auf Rechnungen gesucht, um Zahlungen und Belege automatisch zuzuordnen. Mehrere Suchbegriffe mit Komma trennen.">
         <${TextInput} label="Vertragsnummer" value=${c.contractNumber} onInput=${(v) => set({ contractNumber: v })} />
+        ${(VEHICLE_CATEGORIES.includes(c.category) || c.plate) && html`<${TextInput} label="Kennzeichen" placeholder="bei Kfz, z. B. AB-CD 123" value=${c.plate} onInput=${(v) => set({ plate: v })} />`}
         <${TextInput} label="Kundennummer" value=${c.customerNumber} onInput=${(v) => set({ customerNumber: v })} />
         <${TextInput} label="IBAN Anbieter" value=${c.iban} onInput=${(v) => set({ iban: v })} />
         <${TextInput} label="Mandatsreferenz" placeholder="bei Lastschrift" value=${c.mandateReference} onInput=${(v) => set({ mandateReference: v })} />

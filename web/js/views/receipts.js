@@ -388,6 +388,7 @@ function contractPrefill(d) {
     amount: d.newInstallment || Math.abs(d.amount || 0) || null, interval: d.installmentInterval || 'monthly',
     contractNumber: d.contractNumber || null, customerNumber: d.customerNumber || null, iban: d.iban || null, utilityKind: d.utilityKind || null,
     mandateReference: d.mandateReference || null, creditorId: d.creditorId || null, startDate: d.contractStart || null,
+    plate: d.plate || '',
   };
 }
 

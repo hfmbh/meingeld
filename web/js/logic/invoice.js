@@ -4,6 +4,7 @@
 import { categorize, matches, normalize } from './categorizer.js';
 import { parseAmount, parseDate } from './csv.js';
 import { fold, validDate } from '../util.js';
+import { findPlate } from './vehicles.js';
 
 // ---------- Nebenkostenart ----------
 
@@ -847,6 +848,8 @@ export function parseInvoice(rawLines) {
   }
 
   result.contractEnd = findContractEnd(lower.join(' '));
+  // Kfz-Unterlagen: Kennzeichen (für die Zuordnung zum Auto)
+  result.plate = /kfz|kraftfahrzeug|kennzeichen/.test(full) ? findPlate(lines.join('  ')) : null;
 
   const plain = lines.join(' ');
   result.utilityKind = result.loan ? null : detectUtility(plain);
