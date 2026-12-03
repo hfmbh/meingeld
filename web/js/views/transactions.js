@@ -13,18 +13,19 @@ import { euro, fmtDate, fmtDay, fmtMonth, round2, sum, today } from '../util.js'
 import { ContractEditor, ContractPicker } from './contracts.js';
 import { ReceiptCaptureButton, ReceiptRow } from './receipts.js';
 import { PlanSummaryRow } from './planned.js';
+import { DuplicatesRow, visiblePairs } from './duplicates.js';
 import { AccountSwitch, inSelection, selectedAccountId } from './account-filter.js';
 
 export const transactionTitle = (t) => t.counterparty || t.purpose || (t.amount < 0 ? 'Ausgabe' : 'Eingang');
 
-export function TransactionRow({ t }) {
+export function TransactionRow({ t, showDate = false }) {
   const hasReceipt = state.receipts.some((r) => r.transactionId === t.id);
   return html`
     <${Row} href=${link('umsatz', t.id)}>
       <${CategoryIcon} id=${t.category} />
       <span class="grow ellipsis">
         <span class="ellipsis">${transactionTitle(t)}</span>
-        <span class="muted small ellipsis">${t.purpose || category(t.category).name}</span>
+        <span class="muted small ellipsis">${showDate ? `${fmtDate(t.date)} · ` : ''}${t.purpose || category(t.category).name}</span>
       </span>
       ${hasReceipt && html`<span class="muted" title="Beleg vorhanden">📎</span>`}
       <${Amount} value=${t.amount} />
@@ -70,6 +71,7 @@ export function TransactionsList({ params }) {
         </select>
       </div>
       ${month && html`<div class="filter-note">${fmtMonth(month)} · <button class="link small" onClick=${() => setMonth(null)}>alle Monate</button></div>`}
+      ${!q && !cat && !month && visiblePairs().length > 0 && html`<${Section}><${DuplicatesRow} /><//>`}
       ${!q && !cat && !month && html`<${PlanSummaryRow} />`}
       ${!list.length && html`<${Empty} icon="🗂️" title=${q ? 'Keine Treffer' : 'Keine Umsätze'}
         text=${q ? '' : 'Importiere eine CSV-Datei unter „Konten“ oder tippe auf ＋, um einen Umsatz einzutragen.'} />`}

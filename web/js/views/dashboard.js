@@ -12,6 +12,7 @@ import { ForecastHero, UpcomingPayments } from './forecast.js';
 import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 import { bankConfigured, bankSessions, daysLeft } from '../bank.js';
 import { vehicleCosts, vehicles } from './vehicles.js';
+import { DuplicatesRow, visiblePairs } from './duplicates.js';
 
 export function MonthPicker({ month, onChange }) {
   const current = monthKey(today());
@@ -78,7 +79,8 @@ export function Dashboard() {
   const [allCategories, setAllCategories] = useState(false);
   const shownCategories = allCategories ? byCategory : byCategory.slice(0, 5);
   const expiring = bankConfigured() ? bankSessions().filter((sn) => daysLeft(sn) !== null && daysLeft(sn) < 14) : [];
-  const todos = deadlines.length + (openReceipts > 0 ? 1 : 0) + (needsBackup ? 1 : 0) + expiring.length;
+  const dupCount = visiblePairs().length;
+  const todos = (dupCount ? 1 : 0) + deadlines.length + (openReceipts > 0 ? 1 : 0) + (needsBackup ? 1 : 0) + expiring.length;
 
   return html`
     <${Page} title="Übersicht">
@@ -89,6 +91,7 @@ export function Dashboard() {
 
       ${todos > 0 && html`
         <${Section} header="Zu erledigen">
+          ${dupCount > 0 && html`<${DuplicatesRow} />`}
           ${deadlines.map(({ contract, terms }) => html`
             <${Row} href=${link('vertrag', contract.id)}>
               <span class="row-icon">⏰</span>

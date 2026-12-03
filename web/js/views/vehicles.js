@@ -7,7 +7,7 @@ import { COST_TYPES, costType, findPlate, isVehicleCost, plateKey } from '../log
 import { interval } from '../logic/categories.js';
 import { contractActive, contractById, save, setSetting, setting, state, update } from '../store.js';
 import { chooseAction, link, openSheet, toast } from '../ui.js';
-import { addMonths, euro, fmtDate, sum, today } from '../util.js';
+import { addMonths, daysBetween, euro, fmtDate, sum, today } from '../util.js';
 import { TransactionRow } from './transactions.js';
 
 const VEHICLE_CATS = new Set(['mobilitaet', 'versicherungen', 'steuern']);
@@ -39,10 +39,19 @@ export function vehicles() {
   return [...map.values()].filter((v) => !hidden.has(v.key)).map((v) => ({ ...v, name: nameOf(v.key) }));
 }
 
+const typeOf = (t) => costType(t, t.contractId ? contractById(t.contractId)?.category : null);
+
+/**
+ * Kosten eines Autos pro Jahr: Zahlungen der letzten 12 Monate, jährliche Zahlungen aber nur einmal
+ * (sonst zählen z. B. Kfz-Steuer vom 10.12. letzten Jahres und vom 01.12. dieses Jahres doppelt).
+ */
 function costsOf(key, from = addMonths(today(), -12)) {
-  const tx = state.transactions.filter((t) => t.amount < 0 && t.date >= from && !t.planned && plateKey(plateOf(t)) === key);
+  const all = state.transactions.filter((t) => t.amount < 0 && t.date >= from && !t.planned && plateKey(plateOf(t)) === key)
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
+  const tx = all.filter((t) => !all.some((n) => n !== t && n.date > t.date && daysBetween(t.date, n.date) >= 300
+    && Math.abs(n.amount - t.amount) <= Math.abs(t.amount) * 0.1 && typeOf(n) === typeOf(t) && (n.counterparty || '') === (t.counterparty || '')));
   const byType = Object.fromEntries(COST_TYPES.map((ct) => [ct.id, 0]));
-  for (const t of tx) byType[costType(t)] -= t.amount;
+  for (const t of tx) byType[typeOf(t)] -= t.amount;
   return { tx, byType, total: -sum(tx.map((t) => t.amount)) };
 }
 
@@ -50,7 +59,7 @@ function costsOf(key, from = addMonths(today(), -12)) {
 function unassigned() {
   const from = addMonths(today(), -12);
   return state.transactions.filter((t) => t.amount < 0 && t.date >= from && !t.planned && !plateOf(t)
-    && VEHICLE_CATS.has(t.category) && isVehicleCost(t) && ['steuer', 'versicherung', 'werkstatt'].includes(costType(t)))
+    && VEHICLE_CATS.has(t.category) && isVehicleCost(t) && ['steuer', 'versicherung', 'werkstatt'].includes(typeOf(t)))
     .sort((a, b) => (a.date < b.date ? 1 : -1));
 }
 
@@ -109,7 +118,7 @@ export function VehiclesList() {
       ${!list.length && !open.length && html`<${Empty} icon="🚗" title="Noch keine Fahrzeuge"
         text="Sobald ein Kennzeichen in Kfz-Steuer oder Versicherung auftaucht, erscheint das Auto hier. Du kannst Autos auch selbst anlegen." />`}
       ${list.length > 0 && html`
-        <${Section} header="Kosten der letzten 12 Monate" footer=${list.length > 1 ? `Zusammen: ${euro(sum(list.map((v) => v.costs.total)))}` : null}>
+        <${Section} header="Kosten pro Jahr" footer=${list.length > 1 ? `Zusammen: ${euro(sum(list.map((v) => v.costs.total)))}` : null}>
           ${list.map((v) => html`
             <${Row} href=${link('fahrzeug', v.key)}>
               <span class="row-icon">🚗</span>
@@ -122,7 +131,7 @@ export function VehiclesList() {
         <${Section} header="Kfz-Kosten ohne Auto" footer="Hier stand kein Kennzeichen im Verwendungszweck. Tippe, um die Zahlung einem Auto zuzuordnen – gehört sie zu einem Vertrag, gilt das für alle Zahlungen des Vertrags.">
           ${open.map((t) => html`
             <${Row} onClick=${() => assign(t)}>
-              <span class="row-icon">${COST_TYPES.find((ct) => ct.id === costType(t)).icon}</span>
+              <span class="row-icon">${COST_TYPES.find((ct) => ct.id === typeOf(t)).icon}</span>
               <span class="grow ellipsis"><span class="ellipsis">${t.counterparty || t.purpose}</span><span class="muted small">${fmtDate(t.date)}${t.contractId ? ` · ${contractById(t.contractId)?.name || ''}` : ''}</span></span>
               <span class="num">${euro(t.amount)}</span>
             <//>`)}
@@ -146,7 +155,7 @@ export function VehicleDetail({ id }) {
   return html`
     <${Page} title=${v.name || v.plate} backTo="fahrzeuge" backLabel="Fahrzeuge"
       actions=${html`<button class="link" onClick=${() => openSheet(VehicleEditor, { vehicle: v })}>Bearbeiten</button>`}>
-      <${Section} header="Letzte 12 Monate" footer=${`${tx.length} Zahlungen`}>
+      <${Section} header="Kosten pro Jahr" footer=${`Aus den letzten 12 Monaten; jährliche Zahlungen zählen einmal (${tx.length} Zahlungen).`}>
         <${Labeled} label="Kennzeichen" value=${v.plate} />
         ${COST_TYPES.filter((ct) => byType[ct.id] > 0).map((ct) => html`<${Labeled} label=${`${ct.icon} ${ct.name}`} value=${euro(byType[ct.id])} />`)}
         <${Labeled} label="Gesamt" value=${html`<b>${euro(total)}</b>`} />
@@ -159,7 +168,7 @@ export function VehicleDetail({ id }) {
               <span class="num">${euro(c.amount)}</span>
             <//>`)}
         <//>`}
-      ${all.length > 0 && html`<${Section} header="Zahlungen">${all.map((t) => html`<${TransactionRow} t=${t} />`)}<//>`}
+      ${all.length > 0 && html`<${Section} header="Zahlungen">${all.map((t) => html`<${TransactionRow} t=${t} showDate=${true} />`)}<//>`}
       <p class="center"><button class="link small danger" onClick=${remove}>Fahrzeug ausblenden</button></p>
     <//>`;
 }

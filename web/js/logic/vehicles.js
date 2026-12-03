@@ -47,6 +47,9 @@ export function isVehicleCost(t) {
   return !!findPlate(text) || VEHICLE_WORDS.test(fold(text)) || /\btuv\b|dekra|prufstelle|werkstatt|reifen|autohaus|\batu\b|tankstelle/.test(fold(text));
 }
 
+// Versicherer, die oft ohne das Wort "Versicherung" im Umsatz stehen
+const INSURER_RE = /versicherung|versicherer|\bvers\b|\bpolice\b|admiral|huk|allianz|\baxa\b|\bergo\b|\bhdi\b|\bvhv\b|\blvm\b|\bdevk\b|\bverti\b|da direkt|cosmosdirekt|provinzial|wurttembergische|\bwgv\b|gothaer|generali|\bzurich\b|r\+v|signal iduna|barmenia|itzehoer|sparkassen ?direkt/;
+
 export const COST_TYPES = [
   { id: 'steuer', name: 'Kfz-Steuer', icon: '🏛️' },
   { id: 'versicherung', name: 'Versicherung', icon: '🛡️' },
@@ -56,10 +59,11 @@ export const COST_TYPES = [
 ];
 
 /** Art der Kfz-Kosten */
-export function costType(t) {
+export function costType(t, contractCategory = null) {
   const f = fold([t.counterparty, t.purpose].filter(Boolean).join(' '));
-  if (t.category === 'steuern' || /hauptzollamt|kfz-?\s*steuer|kraftfahrzeugsteuer/.test(f)) return 'steuer';
-  if (t.category === 'versicherungen' || /versicherung|versicherer|\bvers\b/.test(f)) return 'versicherung';
+  if (/hauptzollamt|kfz-?\s*steuer|kraftfahrzeugsteuer/.test(f)) return 'steuer';
+  if (t.category === 'versicherungen' || contractCategory === 'versicherungen' || INSURER_RE.test(f)) return 'versicherung';
+  if (t.category === 'steuern' || contractCategory === 'steuern') return 'steuer';
   if (/\btuv\b|dekra|\bgtu\b|\bhu\b|\bau\b|prufstelle|prufzentrum|hauptuntersuchung|werkstatt|reifen|inspektion|autohaus|\batu\b|reparatur/.test(f)) return 'werkstatt';
   if (/tankstelle|\baral\b|\bshell\b|\besso\b|totalenergies|\bjet\b|ladestrom|ladesaule|\bhem\b|\bstar\b|agip|avia|raiffeisen/.test(f)) return 'tanken';
   return 'sonstiges';

@@ -9,6 +9,8 @@ import { evaluate } from './logic/terms.js';
 import { category, interval } from './logic/categories.js';
 import { addDays, daysBetween, round2, sum, today, uid } from './util.js';
 import { step } from './logic/detector.js';
+import { findDuplicates, sourceOf } from './logic/duplicates.js';
+import { samePayment } from './logic/bank.js';
 
 const DB_NAME = 'meingeld';
 const DB_VERSION = 1;
@@ -341,8 +343,17 @@ export function importRows(rows, account, keepBalance) {
   // Abgehakte (vorgemerkte) Zahlungen: der echte Umsatz ersetzt sie
   const planned = state.transactions.filter((t) => t.accountId === account.id && t.planned);
   const replaced = [];
+  // Derselbe Umsatz schon aus einer anderen Quelle da (z. B. CSV und PDF-Kontoauszug oder Bankabruf)?
+  const others = state.transactions.filter((t) => t.accountId === account.id && sourceOf(t));
+  const matched = new Set();
+  let duplicates = 0;
   for (const row of rows) {
     const id = `${account.id}:${row.key}`;
+    if (!existing.has(id)) {
+      const src = sourceOf({ id });
+      const twin = others.find((t) => !matched.has(t.id) && sourceOf(t) !== src && samePayment(row, t));
+      if (twin) { matched.add(twin.id); duplicates++; skipped++; continue; }
+    }
     if (existing.has(id)) {
       skipped++;
       // Ältere Importe um Mandatsreferenz/Gläubiger-ID ergänzen
@@ -380,7 +391,32 @@ export function importRows(rows, account, keepBalance) {
   // Ältere Umsätze nachgeladen? Dann soll der aktuelle Kontostand gleich bleiben.
   if (keepBalance && added.length) update('accounts', account, { openingBalance: account.openingBalance - sum(added.map((t) => t.amount)) + sum(replaced.map((t) => t.amount)) });
   const assigned = autoAssign();
-  return { added: added.length - replaced.length, replaced: replaced.length, skipped, assigned };
+  return { added: added.length - replaced.length, replaced: replaced.length, skipped, duplicates, assigned };
+}
+
+// ---------- Doppelte Umsätze ----------
+
+export const duplicatePairs = () => findDuplicates(state.transactions, new Set(state.receipts.map((r) => r.transactionId).filter(Boolean)));
+
+/** Doppelten Umsatz entfernen: Belege, Notiz und manuelle Angaben auf den bleibenden übertragen, Kontostand bleibt gleich */
+export function mergeDuplicate({ keep, drop }) {
+  const patch = {};
+  if (!keep.note && drop.note) patch.note = drop.note;
+  if (!keep.categoryManual && drop.categoryManual) Object.assign(patch, { category: drop.category, categoryManual: true });
+  if (!keep.contractManual && drop.contractManual) Object.assign(patch, { contractId: drop.contractId, contractManual: true });
+  if (!keep.plate && drop.plate) patch.plate = drop.plate;
+  if (!keep.reference && drop.reference) patch.reference = drop.reference;
+  if (!keep.counterpartyIban && drop.counterpartyIban) patch.counterpartyIban = drop.counterpartyIban;
+  if (drop.standingOrder && !keep.standingOrder) patch.standingOrder = true;
+  Object.assign(keep, patch);
+  const receipts = state.receipts.filter((r) => r.transactionId === drop.id);
+  for (const r of receipts) r.transactionId = keep.id;
+  const account = state.accounts.find((a) => a.id === drop.accountId);
+  if (account) { account.openingBalance += drop.amount; persist({ accounts: [account] }); }
+  state.transactions = state.transactions.filter((t) => t.id !== drop.id);
+  persist({ transactions: [keep], receipts });
+  remove({ transactions: [drop.id] });
+  notify();
 }
 
 /** Kategorie für einen Empfänger merken und auf alle nicht manuell gesetzten Umsätze anwenden. */
