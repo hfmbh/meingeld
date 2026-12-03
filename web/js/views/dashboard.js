@@ -5,7 +5,7 @@ import { balance, contractActive, contractMonthly, isIncluded, state, upcomingDe
 import { link, openSheet } from '../ui.js';
 import { addMonths, daysBetween, euro, fmtDateLong, fmtMonth, fmtRelative, monthKey, sum, today } from '../util.js';
 import { TransactionRow } from './transactions.js';
-import { AccountEditor, ImportSheet } from './accounts.js';
+import { AccountEditor, ImportSheet, backupDirty, createBackup } from './accounts.js';
 import { loadDemo } from '../demo.js';
 import { loanStatus } from './contracts.js';
 import { ForecastHero, UpcomingPayments } from './forecast.js';
@@ -70,7 +70,7 @@ export function Dashboard() {
   // Vertragsdokumente brauchen keine einzelne Zahlung
   const openReceipts = state.receipts.filter((r) => !r.contractId || (!r.transactionId && r.kind !== 'contract')).length;
   const lastBackup = setting('lastBackup');
-  const needsBackup = (state.transactions.length || state.receipts.length) && (!lastBackup || daysBetween(lastBackup, today()) > 30);
+  const needsBackup = (state.transactions.length || state.receipts.length) && (!lastBackup || backupDirty() || daysBetween(lastBackup, today()) > 30);
   const recent = [...state.transactions].filter((t) => inSelection(t, accountId)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 5);
 
   const [allCategories, setAllCategories] = useState(false);
@@ -100,7 +100,7 @@ export function Dashboard() {
           ${openReceipts > 0 && html`
             <${Row} href="#/belege?filter=offen"><span class="row-icon">🧾</span><span class="grow">${openReceipts} ${openReceipts === 1 ? 'Beleg' : 'Belege'} zuordnen</span><//>`}
           ${needsBackup && html`
-            <${Row} href="#/konten"><span class="row-icon">💾</span><span class="grow">Sicherung erstellen<br /><span class="muted small">${lastBackup ? `Letzte am ${fmtDateLong(lastBackup)}` : 'Noch keine Sicherung – Daten liegen nur auf diesem Gerät'}</span></span><//>`}
+            <${Row} onClick=${() => createBackup()}><span class="row-icon">💾</span><span class="grow">Sicherung erstellen<br /><span class="warning small">${!lastBackup ? 'Noch keine Sicherung – Daten liegen nur auf diesem Gerät' : backupDirty() ? `Neue Daten seit der letzten Sicherung (${fmtDateLong(lastBackup)})` : `Letzte am ${fmtDateLong(lastBackup)}`}</span></span><//>`}
         <//>`}
 
       <${Section} header="Monat">

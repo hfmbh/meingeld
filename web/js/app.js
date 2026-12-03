@@ -59,7 +59,7 @@ function Toasts() {
   useEffect(() => onToast((m) => {
     setMessage(m);
     clearTimeout(Toasts.timer);
-    Toasts.timer = setTimeout(() => setMessage(null), 2600);
+    Toasts.timer = setTimeout(() => setMessage(null), Math.max(2600, m.length * 60));
   }), []);
   return message ? html`<div class="toast" role="status">${message}</div>` : null;
 }
