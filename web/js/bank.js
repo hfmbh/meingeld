@@ -11,6 +11,9 @@ export const bankSessions = () => setting('bankSessions', []);
 const saveSessions = (sessions) => setSetting('bankSessions', sessions);
 
 /** Adresse, an die die Bank nach der Freigabe zurückleitet (muss in Enable Banking eingetragen sein) */
+/** Konten, deren Umsätze per Bankverbindung kommen */
+export const bankLinkedAccountIds = () => new Set(bankSessions().flatMap((s) => s.accounts || []).map((a) => a.accountId).filter(Boolean));
+
 export const redirectUrl = () => new URL('./', location.href).href;
 
 export function newToken() {
