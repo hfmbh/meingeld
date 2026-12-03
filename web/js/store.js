@@ -6,8 +6,8 @@ import { normalizedKey } from './logic/detector.js';
 import { bestContractForPayment, bestContractForReceipt, bestPaymentForReceipt, paymentMandate } from './logic/matcher.js';
 import { CREDITOR_ID_RE, compact } from './logic/invoice.js';
 import { evaluate } from './logic/terms.js';
-import { interval } from './logic/categories.js';
-import { addDays, sum, today, uid } from './util.js';
+import { category, interval } from './logic/categories.js';
+import { addDays, daysBetween, round2, sum, today, uid } from './util.js';
 import { step } from './logic/detector.js';
 
 const DB_NAME = 'meingeld';
@@ -147,14 +147,18 @@ export const contractMatchInfo = (c) => ({
   receiptNumbers: state.receipts.filter((r) => r.contractId === c.id && r.invoiceNumber).map((r) => r.invoiceNumber),
 });
 
+/** Datum der letzten regulären Zahlung (ähnlicher Betrag, nicht z. B. eine Nachzahlung), sonst Vertragsbeginn */
+function paymentBase(c) {
+  const payments = transactionsOfContract(c.id);
+  const regular = payments.find((t) => c.amount > 0 && Math.abs(Math.abs(t.amount) - c.amount) / c.amount <= 0.15) || payments[0];
+  return regular?.date || c.startDate || null;
+}
+
 export function nextPayment(c) {
   if (!contractActive(c)) return null;
   // Mit Tilgungsplan: nächster Termin laut Plan
   if (c.schedule?.length) return c.schedule.find((r) => r.date > today())?.date || null;
-  const payments = transactionsOfContract(c.id);
-  // Reguläre Zahlung (ähnlicher Betrag) als Basis, nicht z. B. eine Nachzahlung
-  const regular = payments.find((t) => c.amount > 0 && Math.abs(Math.abs(t.amount) - c.amount) / c.amount <= 0.15) || payments[0];
-  const base = regular?.date || c.startDate;
+  const base = paymentBase(c);
   if (!base) return null;
   const iv = interval(c.interval);
   let next = step(base, iv);
@@ -162,6 +166,46 @@ export function nextPayment(c) {
   while (next < today() && guard++ < 1000) next = step(next, iv);
   if (c.endDate && next > c.endDate) return null;
   return next;
+}
+
+/** Konto, von dem der Vertrag bezahlt wird: fest eingestellt, sonst das der letzten Zahlung */
+export const contractAccountId = (c) => (c.accountId && accountById(c.accountId) ? c.accountId : transactionsOfContract(c.id)[0]?.accountId || null);
+
+/** Betrag eines Termins mit Vorzeichen (Einnahme +, Ausgabe −) */
+export function contractAmountOn(c, date) {
+  const value = c.schedule?.length ? (c.schedule.find((r) => r.date === date)?.payment ?? c.amount) : c.amount;
+  return round2(category(c.category).income ? Math.abs(value || 0) : -Math.abs(value || 0));
+}
+
+/** Fällige, aber noch nicht bezahlte Termine (vor heute, höchstens 60 Tage zurück) */
+export function overduePayments(c, now = today()) {
+  if (!contractActive(c)) return [];
+  const base = paymentBase(c);
+  if (!base) return [];
+  const dates = [];
+  if (c.schedule?.length) {
+    for (const r of c.schedule) if (r.date > base && r.date < now && daysBetween(r.date, now) <= 60) dates.push(r.date);
+    return dates;
+  }
+  const iv = interval(c.interval);
+  // Ohne bisherige Zahlung zählt schon der Vertragsbeginn als Termin
+  let d = transactionsOfContract(c.id).length ? step(base, iv) : base;
+  for (let guard = 0; d < now && guard < 400; guard++, d = step(d, iv)) {
+    if (c.endDate && d > c.endDate) break;
+    if (daysBetween(d, now) <= 60) dates.push(d);
+  }
+  return dates;
+}
+
+/** Termin als bezahlt abhaken: legt einen Umsatz an, der beim späteren Import durch den echten ersetzt wird */
+export function markPaid(c, date, accountId) {
+  const t = {
+    id: `${accountId}:plan-${c.id}-${date}`, accountId, date, amount: contractAmountOn(c, date),
+    counterparty: c.provider || c.name, counterpartyIban: c.iban || null, reference: null, purpose: `${c.name} · abgehakt`,
+    category: c.category, categoryManual: true, manual: true, planned: true, note: null, contractId: c.id, contractManual: true,
+  };
+  save('transactions', t);
+  return t;
 }
 
 export const receiptMatchInfo = (r) => ({
@@ -283,6 +327,9 @@ export function importRows(rows, account, keepBalance) {
   const added = [];
   const enriched = [];
   let skipped = 0;
+  // Abgehakte (vorgemerkte) Zahlungen: der echte Umsatz ersetzt sie
+  const planned = state.transactions.filter((t) => t.accountId === account.id && t.planned);
+  const replaced = [];
   for (const row of rows) {
     const id = `${account.id}:${row.key}`;
     if (existing.has(id)) {
@@ -296,18 +343,33 @@ export function importRows(rows, account, keepBalance) {
       }
       continue;
     }
+    const plan = planned.find((p) => !replaced.includes(p) && Math.abs(p.amount - row.amount) < 0.005 && Math.abs(daysBetween(p.date, row.date)) <= 7);
+    if (plan) replaced.push(plan);
     added.push({
+      ...(plan ? { contractId: plan.contractId, contractManual: true, replacedPlan: plan.id } : {}),
       id, accountId: account.id, date: row.date, amount: row.amount, counterparty: row.counterparty, counterpartyIban: row.counterpartyIban, reference: row.reference || null,
       purpose: row.purpose, standingOrder: !!row.standingOrder, category: row.category || categorize(row.counterparty, row.purpose, row.amount, rules), categoryManual: false, manual: false,
-      note: null, contractId: null, contractManual: false,
+      note: null, contractId: plan?.contractId || null, contractManual: !!plan,
     });
+  }
+  if (replaced.length) {
+    const ids = new Set(replaced.map((p) => p.id));
+    // Belege vom abgehakten auf den echten Umsatz umhängen
+    const changedReceipts = state.receipts.filter((r) => ids.has(r.transactionId));
+    for (const r of changedReceipts) r.transactionId = added.find((t) => t.replacedPlan === r.transactionId)?.id || null;
+    for (const t of added) delete t.replacedPlan;
+    state.transactions = state.transactions.filter((t) => !ids.has(t.id));
+    remove({ transactions: [...ids] });
+    if (changedReceipts.length) persist({ receipts: changedReceipts });
+  } else {
+    for (const t of added) delete t.replacedPlan;
   }
   if (added.length) saveMany('transactions', added);
   if (enriched.length) persist({ transactions: enriched });
   // Ältere Umsätze nachgeladen? Dann soll der aktuelle Kontostand gleich bleiben.
-  if (keepBalance && added.length) update('accounts', account, { openingBalance: account.openingBalance - sum(added.map((t) => t.amount)) });
+  if (keepBalance && added.length) update('accounts', account, { openingBalance: account.openingBalance - sum(added.map((t) => t.amount)) + sum(replaced.map((t) => t.amount)) });
   const assigned = autoAssign();
-  return { added: added.length, skipped, assigned };
+  return { added: added.length - replaced.length, replaced: replaced.length, skipped, assigned };
 }
 
 /** Kategorie für einen Empfänger merken und auf alle nicht manuell gesetzten Umsätze anwenden. */

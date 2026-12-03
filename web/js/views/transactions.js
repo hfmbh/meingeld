@@ -5,13 +5,14 @@ import { categorize } from '../logic/categorizer.js';
 import { displayName } from '../logic/detector.js';
 import { detectUtility } from '../logic/invoice.js';
 import {
-  accountById, assignContractManually, contractById, deleteTransaction, isIncluded, learnedRules, receiptsOfTransaction, rememberCategory,
+  accountById, assignContractManually, balance, contractById, deleteTransaction, isIncluded, learnedRules, receiptsOfTransaction, rememberCategory,
   saveTransaction, state, transactionById, update,
 } from '../store.js';
 import { back, confirmDestructive, link, openSheet } from '../ui.js';
 import { euro, fmtDate, fmtDay, fmtMonth, round2, sum, today } from '../util.js';
 import { ContractEditor, ContractPicker } from './contracts.js';
 import { ReceiptCaptureButton, ReceiptRow } from './receipts.js';
+import { PlannedSection } from './planned.js';
 
 export const transactionTitle = (t) => t.counterparty || t.purpose || (t.amount < 0 ? 'Ausgabe' : 'Eingang');
 
@@ -33,10 +34,18 @@ export function TransactionsList({ params }) {
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState(params.kategorie || null);
   const [month, setMonth] = useState(params.monat || null);
+  const [accountId, setAccountIdState] = useState(() => {
+    const saved = params.konto || (() => { try { return localStorage.getItem('mg-account-filter'); } catch { return null; } })();
+    return saved && accountById(saved) ? saved : null;
+  });
+  const setAccountId = (id) => {
+    setAccountIdState(id);
+    try { if (id) localStorage.setItem('mg-account-filter', id); else localStorage.removeItem('mg-account-filter'); } catch { /* privat */ }
+  };
 
   const q = search.trim().toLowerCase();
   const list = state.transactions.filter((t) => {
-    if (!isIncluded(t)) return false;
+    if (accountId ? t.accountId !== accountId : !isIncluded(t)) return false;
     if (cat && t.category !== cat) return false;
     if (month && !t.date.startsWith(month)) return false;
     if (!q) return true;
@@ -55,7 +64,11 @@ export function TransactionsList({ params }) {
   const title = cat ? category(cat).name : 'Umsätze';
   return html`
     <${Page} title=${title} backTo=${params.kategorie ? '' : undefined}
-      actions=${html`<button class="icon-btn" aria-label="Umsatz hinzufügen" disabled=${!state.accounts.length} onClick=${() => openSheet(TransactionEditor, { preset: cat })}>＋</button>`}>
+      actions=${html`<button class="icon-btn" aria-label="Umsatz hinzufügen" disabled=${!state.accounts.length} onClick=${() => openSheet(TransactionEditor, { preset: cat, accountId })}>＋</button>`}>
+      ${state.accounts.length > 1 && html`
+        <div class="account-switch"><${Segmented} value=${accountId || ''} onChange=${(v) => setAccountId(v || null)}
+          options=${[{ value: '', label: 'Alle' }, ...state.accounts.map((a) => ({ value: a.id, label: a.name }))]} /></div>`}
+      ${accountId && html`<div class="filter-note">Kontostand ${accountById(accountId)?.name}: <b>${euro(balance(accountById(accountId)))}</b></div>`}
       <div class="toolbar">
         <input type="search" class="search" placeholder="Empfänger, Zweck, Betrag …" value=${search} onInput=${(e) => setSearch(e.target.value)} aria-label="Suchen" />
         <select class="filter" value=${cat || ''} onChange=${(e) => setCat(e.target.value || null)} aria-label="Kategorie">
@@ -64,6 +77,7 @@ export function TransactionsList({ params }) {
         </select>
       </div>
       ${month && html`<div class="filter-note">${fmtMonth(month)} · <button class="link small" onClick=${() => setMonth(null)}>alle Monate</button></div>`}
+      ${!q && !cat && !month && html`<${PlannedSection} accountId=${accountId} />`}
       ${!list.length && html`<${Empty} icon="🗂️" title=${q ? 'Keine Treffer' : 'Keine Umsätze'}
         text=${q ? '' : 'Importiere eine CSV-Datei unter „Konten“ oder tippe auf ＋, um einen Umsatz einzutragen.'} />`}
       ${days.map((d) => html`
@@ -160,7 +174,7 @@ export function TransactionDetail({ id }) {
     <//>`;
 }
 
-export function TransactionEditor({ close, transaction, preset }) {
+export function TransactionEditor({ close, transaction, preset, accountId: presetAccount }) {
   const t = transaction;
   const [isExpense, setIsExpense] = useState(t ? t.amount < 0 : !(preset && category(preset).income));
   const [amount, setAmount] = useState(t ? Math.abs(t.amount) : null);
@@ -169,7 +183,7 @@ export function TransactionEditor({ close, transaction, preset }) {
   const [date, setDate] = useState(t?.date || today());
   const [cat, setCat] = useState(t?.category || preset || 'sonstiges');
   const [catTouched, setCatTouched] = useState(!!t || !!preset);
-  const [accountId, setAccountId] = useState(t?.accountId || state.accounts[0]?.id);
+  const [accountId, setAccountId] = useState(t?.accountId || presetAccount || state.accounts[0]?.id);
 
   const signed = round2(isExpense ? -Math.abs(amount || 0) : Math.abs(amount || 0));
   const suggested = catTouched ? cat : categorize(counterparty, purpose, signed || (isExpense ? -1 : 1), learnedRules());

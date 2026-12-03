@@ -337,7 +337,7 @@ const emptyContract = {
   name: '', provider: '', category: 'sonstiges', utilityKind: null, contractNumber: '', customerNumber: '', iban: '', keywords: '',
   mandateReference: '', creditorId: '', loanTotal: null, installmentsCount: null, interestRate: null, finalRateAmount: null, schedule: null,
   amount: null, interval: 'monthly', startDate: null, minimumTermMonths: 0, renewalMonths: 1, noticePeriodMonths: 1, endDate: null,
-  cancelled: false, note: '',
+  cancelled: false, note: '', accountId: null,
 };
 
 /** Vertrag anlegen/bearbeiten. Ergebnis (close): die Vertrags-ID. */
@@ -364,7 +364,7 @@ export function ContractEditor({ close, contract, prefill, paymentIds = [] }) {
       iban: trim(c.iban)?.replace(/\s/g, '').toUpperCase() || null, keywords: trim(c.keywords),
       amount: Math.abs(c.amount || 0), interval: c.interval, startDate: c.startDate || null,
       minimumTermMonths: Number(c.minimumTermMonths), renewalMonths: Number(c.renewalMonths), noticePeriodMonths: Number(c.noticePeriodMonths),
-      endDate: c.endDate || null, cancelled: !!c.endDate && !!c.cancelled, note: trim(c.note),
+      endDate: c.endDate || null, cancelled: !!c.endDate && !!c.cancelled, note: trim(c.note), accountId: c.accountId || null,
     };
     // Ratenkredit: endet automatisch nach der letzten Rate, keine Kündigung nötig
     if (data.category === 'kredite' && data.installmentsCount) {
@@ -385,6 +385,7 @@ export function ContractEditor({ close, contract, prefill, paymentIds = [] }) {
       <${Section} header="Kosten">
         <${AmountInput} label="Betrag" value=${c.amount} onChange=${(v) => set({ amount: v })} />
         <${Select} label="Rhythmus" value=${c.interval} onChange=${(v) => set({ interval: v })} options=${INTERVALS.map((i) => ({ value: i.id, label: i.name }))} />
+        ${state.accounts.length > 1 && html`<${Select} label="Konto" value=${c.accountId} allowNone noneLabel="Automatisch" onChange=${(v) => set({ accountId: v })} options=${state.accounts.map((a) => ({ value: a.id, label: a.name }))} />`}
         ${c.amount > 0 && html`<${Labeled} label="pro Monat" value=${euro(c.amount * interval(c.interval).monthlyFactor)} />`}
       <//>
       <${Section} header="Vertragsdaten" footer="Diese Angaben werden in Verwendungszwecken und auf Rechnungen gesucht, um Zahlungen und Belege automatisch zuzuordnen. Mehrere Suchbegriffe mit Komma trennen.">
