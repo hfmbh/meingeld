@@ -69,6 +69,7 @@ export function useSheets() {
   const [, force] = useReducer((x) => x + 1, 0);
   useEffect(() => {
     sheetListeners.add(force);
+    force(); // Dialoge, die vor dem ersten Effekt geöffnet wurden (z. B. beim App-Start)
     return () => sheetListeners.delete(force);
   }, []);
   return sheets;

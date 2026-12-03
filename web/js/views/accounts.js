@@ -23,6 +23,7 @@ import { back, confirmDestructive, link, openSheet, toast } from '../ui.js';
 import { daysInMonth, euro, fmtDate, fmtDateLong, monthKey, parts, sum, today } from '../util.js';
 import { loadDemo, removeDemo } from '../demo.js';
 import { MonthPicker } from './dashboard.js';
+import { BankSection } from './bank.js';
 import { TransactionRow } from './transactions.js';
 
 const formatIban = (iban) => (iban ? iban.replace(/\s/g, '').toUpperCase().replace(/(.{4})/g, '$1 ').trim() : '');
@@ -112,6 +113,8 @@ export function Accounts() {
         <//>
         <${Row} onClick=${() => openSheet(CsvHelp, {})}><span class="row-icon">❓</span><span class="grow">So exportierst du Umsätze</span><//>
       <//>
+
+      <${BankSection} />
 
       <${Section} header="Sicherung" footer=${`Alle Daten liegen nur in diesem Browser auf diesem Gerät. Erstelle regelmäßig eine Sicherung (z. B. in iCloud Drive oder Google Drive). ${lastBackup ? `Letzte Sicherung: ${fmtDateLong(lastBackup)}.` : 'Es gibt noch keine Sicherung.'}${state.persisted === false ? ' Hinweis: Der Browser hat dauerhaften Speicher nicht bestätigt – als App vom Home-Bildschirm öffnen hilft.' : ''}`}>
         <${Row} onClick=${doExport} chevron=${false}><span class="row-icon">💾</span><span class="grow">${busy ? 'Sicherung wird erstellt …' : 'Sicherung erstellen'}</span><//>
