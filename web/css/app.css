@@ -520,4 +520,5 @@ details summary { cursor: pointer; color: var(--tint); }
 .check.overdue { border-color: var(--red); }
 .check.checked { border-color: var(--tint); }
 .check.booked { border-color: var(--tint); background: var(--tint); color: var(--card); cursor: default; opacity: 1; }
+.check.auto:not(.booked):not(.checked) { border-style: dashed; opacity: .45; cursor: default; }
 .plan-row.done .plan-main .ellipsis > .ellipsis { color: var(--muted); }
