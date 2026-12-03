@@ -3,6 +3,8 @@
 // damit er nicht in die Sicherung selbst wandert.
 
 import { backupName, backupsToDelete } from './logic/backup.js';
+import { dataRevision, exportBackup, setSetting, setting } from './store.js';
+import { today } from './util.js';
 
 export const KEEP_BACKUPS = 3;
 export const folderSupported = () => typeof window !== 'undefined' && 'showDirectoryPicker' in window;
@@ -57,3 +59,38 @@ export async function writeBackup(handle, blob) {
   for (const n of old) await handle.removeEntry(n);
   return { name, removed: old.length };
 }
+
+// ---------- Automatisch beim Schließen ----------
+
+let savedRevision = 0; // Stand der letzten Sicherung in dieser Sitzung (Start = nichts Neues)
+let running = false;
+
+/**
+ * Beim Verlassen der App sichern – nur mit festem Ordner, nur wenn sich Daten geändert haben
+ * und nur, wenn der Browser das Schreibrecht schon erteilt hat (ohne Fingertipp darf er nicht fragen).
+ */
+export async function autoBackup() {
+  if (running || !folderSupported() || !setting('autoBackup', true)) return;
+  const rev = dataRevision();
+  if (rev === savedRevision) return;
+  running = true;
+  try {
+    const handle = await getFolder();
+    if (!handle) return;
+    if (handle.queryPermission && (await handle.queryPermission({ mode: 'readwrite' })) !== 'granted') {
+      setSetting('autoBackupBlocked', true);
+      return;
+    }
+    await writeBackup(handle, await exportBackup());
+    savedRevision = rev;
+    setSetting('lastBackup', today());
+    if (setting('autoBackupBlocked')) setSetting('autoBackupBlocked', false);
+  } catch (e) {
+    console.warn('Automatische Sicherung fehlgeschlagen', e);
+  } finally {
+    running = false;
+  }
+}
+
+/** Nach einer Sicherung per Hand gilt der aktuelle Stand als gesichert */
+export const markSaved = () => { savedRevision = dataRevision(); };

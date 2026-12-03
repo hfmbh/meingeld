@@ -74,10 +74,23 @@ const getAll = (name) => new Promise((resolve, reject) => {
   r.onerror = () => reject(r.error);
 });
 
+// Zähler für Datenänderungen (für die automatische Sicherung beim Schließen).
+// Reine Anzeige-Einstellungen zählen nicht.
+const VOLATILE_SETTINGS = new Set(['lastBackup', 'accountFilter', 'autoBackupBlocked']);
+let revision = 0;
+export const dataRevision = () => revision;
+function bump(changes) {
+  for (const [n, list] of Object.entries(changes)) {
+    if (!list.length) continue;
+    if (n !== 'settings' || list.some((x) => !VOLATILE_SETTINGS.has(typeof x === 'string' ? x : x.key))) { revision++; return; }
+  }
+}
+
 /** Objekte speichern (put). `changes` = { storeName: [obj, ...] } */
 export function persist(changes) {
   const names = Object.keys(changes).filter((n) => changes[n].length);
   if (!names.length) return Promise.resolve();
+  bump(changes);
   return tx(names, 'readwrite', (t) => {
     for (const n of names) for (const obj of changes[n]) t.objectStore(n).put(obj);
   }).catch((e) => console.error('Speichern fehlgeschlagen', e));
@@ -86,6 +99,7 @@ export function persist(changes) {
 function remove(changes) {
   const names = Object.keys(changes).filter((n) => changes[n].length);
   if (!names.length) return Promise.resolve();
+  bump(changes);
   return tx(names, 'readwrite', (t) => {
     for (const n of names) for (const key of changes[n]) t.objectStore(n).delete(key);
   }).catch((e) => console.error('Löschen fehlgeschlagen', e));

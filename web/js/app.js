@@ -11,6 +11,7 @@ import { Forecast } from './views/forecast.js';
 import { PaymentPlan } from './views/planned.js';
 import { autoSync, handleBankRedirect } from './views/bank.js';
 import { pendingRedirect } from './bank.js';
+import { autoBackup } from './backup-folder.js';
 
 const TABS = [
   { route: '', label: 'Übersicht', icon: 'M3 12a9 9 0 1 0 9-9v9H3Z M13 2.5A9 9 0 0 1 21.5 11H13V2.5Z', match: ['', 'nebenkosten', 'budgets', 'vorschau'] },
@@ -103,7 +104,9 @@ init().then(() => {
   if (pendingRedirect()) handleBankRedirect();
   else setTimeout(() => autoSync(), 500);
   // Zurück in die App (z. B. aus dem Hintergrund): ebenfalls prüfen
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoSync(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoSync(); else autoBackup(); });
+  // Beim Schließen bzw. Wechseln in eine andere App automatisch sichern (falls Ordner gewählt)
+  window.addEventListener('pagehide', () => autoBackup());
 }).catch((e) => {
   console.error(e);
   document.getElementById('app').innerHTML = '<div class="fatal">Die Daten konnten nicht geladen werden. Bitte erlaube Speicher für diese Seite (kein privates Surfen) und lade neu.</div>';
