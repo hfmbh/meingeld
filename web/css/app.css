@@ -503,3 +503,16 @@ details summary { cursor: pointer; color: var(--tint); }
 .balance-chart .crosshair { stroke: var(--muted); stroke-width: 1; }
 .balance-chart .dot { fill: var(--tint); stroke: var(--card); stroke-width: 2; }
 .balance-chart .min-dot { fill: var(--card); stroke: var(--text); stroke-width: 2; }
+
+/* Übersicht: Kontostand mit Vorschau */
+.hero { color: inherit; text-decoration: none; gap: 4px; }
+.hero-forecast { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--separator); width: 100%; }
+
+/* Umsätze: Kontoauswahl und geplante Zahlungen */
+.account-switch { margin: 6px 0 4px; overflow-x: auto; }
+.account-switch .segmented button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.planned-row { gap: 10px; }
+.planned-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.check-btn { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--tint); background: transparent; color: var(--tint); font-size: 17px; font-weight: 700; cursor: pointer; }
+.check-btn:active { background: var(--tint); color: var(--card); }
+.auto-badge { flex: none; width: 34px; text-align: center; opacity: 0.7; }

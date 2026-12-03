@@ -1,10 +1,10 @@
 // Vorschau: kommende Zahlungen und voraussichtlicher Kontostand
 
 import { html, useState } from '../lib.js';
-import { AmountInput, CategoryIcon, Labeled, Page, Row, Section, Segmented, Toggle } from '../components.js';
+import { AmountInput, CategoryIcon, Labeled, Page, Row, Section, Segmented } from '../components.js';
 import { category, interval } from '../logic/categories.js';
 import { detect } from '../logic/detector.js';
-import { detectIncome, forecast, occurrences, variableDaily } from '../logic/forecast.js';
+import { detectIncome, forecast, occurrences } from '../logic/forecast.js';
 import { balance, contractActive, isIncluded, nextPayment, setSetting, setting, state } from '../store.js';
 import { link } from '../ui.js';
 import { addDays, addMonths, euro, fmtDate, fmtDateLong, fmtDay, fmtMonth, monthKey, startOfMonth, sum, today } from '../util.js';
@@ -28,17 +28,20 @@ export function forecastInput(now = today()) {
   const free = transactions.filter((t) => !t.contractId);
   const expenses = detect(free, now);
   const incomes = detectIncome(free, now);
-  for (const d of expenses) series.push({ key: `d:${d.key}`, name: d.name, amount: -d.lastAmount, interval: d.interval, next: d.nextDate, category: d.category, source: 'detected' });
+  // Daueraufträge auf eigene Konten in der App sind nur Umbuchungen (heben sich im Gesamtsaldo auf)
+  const ownIbans = new Set(state.accounts.filter((a) => a.included !== false && a.iban).map((a) => a.iban.replace(/\s/g, '').toUpperCase()));
+  for (const d of expenses) {
+    if (d.counterpartyIban && ownIbans.has(d.counterpartyIban.toUpperCase())) continue;
+    series.push({ key: `d:${d.key}`, name: d.name, amount: -d.lastAmount, interval: d.interval, next: d.nextDate, category: d.category, source: d.standingOrder ? 'standingOrder' : 'detected' });
+  }
   for (const d of incomes) series.push({ key: `i:${d.key}`, name: d.name, amount: d.lastAmount, interval: d.interval, next: d.nextDate, category: d.category || 'sonstigeEinnahmen', source: 'detected' });
-  const fixedIds = new Set([...expenses, ...incomes].flatMap((d) => d.paymentIds));
   const total = sum(state.accounts.filter((a) => a.included !== false).map(balance));
-  return { series, balance: total, daily: variableDaily(transactions, fixedIds, now) };
+  return { series, balance: total };
 }
 
 export function computeForecast(to, now = today()) {
   const input = forecastInput(now);
-  const useVariable = setting('forecastVariable', true) && input.daily !== null;
-  return { ...forecast({ balance: input.balance, series: input.series, now, to, daily: useVariable ? input.daily : 0 }), input, useVariable, now, to };
+  return { ...forecast({ balance: input.balance, series: input.series, now, to }), input, now, to };
 }
 
 // ---------- Diagramm ----------
@@ -109,7 +112,7 @@ function PaymentRow({ o, showDate = true }) {
   const content = html`
     <${CategoryIcon} id=${o.category} size=${30} />
     <span class="grow ellipsis"><span>${o.name}</span>
-      <span class="muted small">${showDate ? fmtDay(o.date) : ''}${o.source === 'detected' ? `${showDate ? ' · ' : ''}erkannt, ${interval(o.interval).name}` : ''}</span></span>
+      <span class="muted small">${showDate ? fmtDay(o.date) : ''}${o.source !== 'contract' ? `${showDate ? ' · ' : ''}${o.source === 'standingOrder' ? 'Dauerauftrag' : 'erkannt'}, ${interval(o.interval).name}` : ''}</span></span>
     <span class=${`num ${o.amount > 0 ? 'positive' : ''}`}>${euro(o.amount)}</span>`;
   return o.contractId ? html`<${Row} href=${link('vertrag', o.contractId)}>${content}<//>` : html`<div class="row">${content}</div>`;
 }
@@ -155,13 +158,10 @@ export function Forecast() {
         <${BalanceChart} points=${f.points} limit=${limit} />
       <//>
 
-      <${Section} footer=${f.useVariable
-        ? `Sonstige Ausgaben: Durchschnitt der letzten 3 Monate ohne feste Zahlungen (${euro(f.input.daily)} pro Tag).`
-        : 'Nur feste und regelmäßige Zahlungen – sonstige Ausgaben wie Einkäufe sind nicht eingerechnet.'}>
+      <${Section} footer="Berücksichtigt nur wiederkehrende Zahlungen: Verträge, Daueraufträge und regelmäßige Lastschriften und Eingänge. Einkäufe und andere einmalige Ausgaben kommen noch dazu.">
         <${Labeled} label="Kontostand heute" value=${euro(f.input.balance)} />
         <${Labeled} label="Regelmäßige Einnahmen" value=${html`<span class="positive">${euro(f.income)}</span>`} />
-        <${Labeled} label="Feste Ausgaben" value=${euro(f.fixed)} />
-        ${f.useVariable && html`<${Labeled} label="Sonstige Ausgaben (geschätzt)" value=${euro(f.variable)} />`}
+        <${Labeled} label="Wiederkehrende Ausgaben" value=${euro(f.fixed)} />
         <${Labeled} label=${html`<b>Erwartet am ${fmtDate(f.to)}</b>`} value=${html`<b class=${f.end.balance < limit ? 'negative' : ''}>${euro(f.end.balance)}</b>`} />
         <${Labeled} label="Tiefster Stand" value=${html`<span class=${warn ? 'negative' : ''}>${euro(f.min.balance)}</span> <span class="muted small">am ${fmtDate(f.min.date)}</span>`} />
         ${f.nextIncome && f.freeUntilIncome !== null && html`
@@ -186,27 +186,39 @@ export function Forecast() {
         <//>`}
 
       <${Section} header="Einstellungen" footer="Die Warngrenze markiert im Diagramm, ab wann es knapp wird (z. B. 0 € oder ein Puffer).">
-        <${Toggle} label="Sonstige Ausgaben schätzen" checked=${setting('forecastVariable', true)} onChange=${(v) => setSetting('forecastVariable', v)} />
         <${AmountInput} label="Warngrenze" value=${limit} onChange=${(v) => setSetting('forecastLimit', v ?? 0)} />
       <//>
     <//>`;
 }
 
-/** Kurzfassung für die Übersicht */
-export function ForecastCard() {
+/** Übersicht oben: Kontostand heute und erwartet am Monatsende */
+export function ForecastHero({ total, accounts }) {
   const now = today();
-  const f = computeForecast(endOfMonth(now, 1), now);
+  const f = computeForecast(endOfMonth(now, 0), now);
   const limit = setting('forecastLimit', 0) || 0;
-  const upcoming = f.items.filter((o) => o.date <= addDays(now, 14)).slice(0, 4);
+  const low = f.min.balance < limit;
   return html`
-    <${Section} header="Vorschau">
-      <${Row} href="#/vorschau">
-        <span class="row-icon">🔮</span>
-        <span class="grow">Erwartet Ende ${fmtMonth(monthKey(f.to))}<br />
-          <span class=${`small ${f.min.balance < limit ? 'negative' : 'muted'}`}>Tiefster Stand ${euro(f.min.balance)} am ${fmtDate(f.min.date)}</span></span>
-        <b class=${`num ${f.end.balance < limit ? 'negative' : ''}`}>${euro(f.end.balance)}</b>
-      <//>
-      ${upcoming.map((o) => html`<${PaymentRow} o=${o} />`)}
-      ${upcoming.length === 0 && html`<div class="row muted small">Keine festen Zahlungen in den nächsten 14 Tagen</div>`}
+    <${Section}>
+      <a class="row stack hero" href="#/vorschau">
+        <span class="muted small">Kontostand heute · ${accounts} ${accounts === 1 ? 'Konto' : 'Konten'}</span>
+        <span class="big-number">${euro(total)}</span>
+        <span class="hero-forecast">
+          <span>Ende ${fmtMonth(monthKey(f.to)).split(' ')[0]} voraussichtlich <b class=${f.end.balance < limit ? 'negative' : ''}>${euro(f.end.balance)}</b></span>
+          ${low && html`<span class="negative small">⚠️ Tiefster Stand ${euro(f.min.balance)} am ${fmtDate(f.min.date)}</span>`}
+          <span class="link-text small">Vorschau ansehen ›</span>
+        </span>
+      </a>
+    <//>`;
+}
+
+/** Übersicht: die nächsten Zahlungen */
+export function UpcomingPayments() {
+  const now = today();
+  const items = occurrences(forecastInput(now).series, now, addDays(now, 14)).slice(0, 5);
+  return html`
+    <${Section} header="Demnächst">
+      ${items.map((o) => html`<${PaymentRow} o=${o} />`)}
+      ${items.length === 0 && html`<div class="row muted small">Keine wiederkehrenden Zahlungen in den nächsten 14 Tagen</div>`}
+      <${Row} href="#/vorschau"><span class="grow link-text">Alle kommenden Zahlungen</span><//>
     <//>`;
 }

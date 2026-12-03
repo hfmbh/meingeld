@@ -8,7 +8,7 @@ import {
 } from '../bank.js';
 import { setSetting, setting, state } from '../store.js';
 import { confirmDestructive, openSheet, toast } from '../ui.js';
-import { fmtDateLong } from '../util.js';
+import { fmtDate, fmtDateLong, fmtRelative } from '../util.js';
 
 const message = (e) => (e instanceof BankError ? e.message : `Unerwarteter Fehler: ${e?.message || e}`);
 
@@ -60,14 +60,21 @@ export async function autoSync(now = Date.now()) {
 
 // ---------- Abschnitt auf der Konten-Seite ----------
 
-export function BankSection() {
+/** Zeilen für den Bereich „Umsätze holen“ auf der Konten-Seite */
+export function BankRows() {
   const [busy, setBusy] = useState(null);
   const sessions = bankSessions();
   const last = setting('bankLastSync', null);
-  const configured = bankConfigured();
 
+  if (!bankConfigured()) {
+    return html`
+      <${Row} onClick=${() => openSheet(BankSetupSheet, {})}>
+        <span class="row-icon">🏦</span>
+        <span class="grow">Bank verbinden<br /><span class="muted small">Umsätze automatisch abrufen (einmalige Einrichtung)</span></span>
+      <//>`;
+  }
   const sync = async () => {
-    setBusy('Umsätze werden abgerufen …');
+    setBusy('Wird abgerufen …');
     try {
       toast(summary(await syncAll({ onProgress: setBusy })));
     } catch (e) {
@@ -76,33 +83,48 @@ export function BankSection() {
       setBusy(null);
     }
   };
-
-  const lastText = last ? `${fmtDateLong(last.slice(0, 10))}, ${new Date(last).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr` : null;
-  const footer = configured
-    ? `Abruf über Enable Banking und deinen eigenen Worker. ${lastText ? `Zuletzt abgerufen: ${lastText}.` : ''}`
-    : 'Optional: Umsätze direkt von der Bank abrufen statt CSV-Import. Einmalige Einrichtung nötig.';
+  const lastText = last ? `${fmtRelative(last.slice(0, 10))}, ${new Date(last).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr` : 'noch nie';
   return html`
-    <${Section} header="Bankverbindung" footer=${footer}>
-      ${!configured && html`
-        <${Row} onClick=${() => openSheet(BankSetupSheet, {})}><span class="row-icon">🔌</span><span class="grow">Bankverbindung einrichten</span><//>`}
-      ${configured && sessions.map((s) => html`
-        <${Row} onClick=${() => openSheet(BankSessionSheet, { sessionId: s.id })}>
-          <span class="row-icon">🏦</span>
-          <span class="grow ellipsis"><span>${s.bank}</span>
-            <span class="muted small">${s.accounts.filter((a) => a.accountId).length} von ${s.accounts.length} Konten zugeordnet${s.validUntil ? ` · Freigabe bis ${fmtDateLong(s.validUntil.slice(0, 10))}` : ''}</span></span>
-        <//>
-        ${daysLeft(s) !== null && daysLeft(s) < 14 && html`
-          <${Row} onClick=${() => openSheet(BankPickerSheet, { query: s.bank })} chevron=${false}>
-            <span class="row-icon">⚠️</span>
-            <span class="grow danger">${daysLeft(s) < 0 ? `Freigabe abgelaufen – ${s.bank} neu verbinden` : `Freigabe läuft bald ab – jetzt erneuern`}</span>
-          <//>`}`)}
-      ${configured && sessions.length > 0 && html`
-        <${Row} onClick=${busy ? null : sync} chevron=${false}><span class="row-icon">🔄</span><span class="grow">${busy || 'Umsätze jetzt abrufen'}</span><//>
-        <${Toggle} label=${`Beim Öffnen automatisch abrufen (höchstens alle ${AUTO_SYNC_HOURS} Std.)`} checked=${setting('bankAutoSync', true)} onChange=${(v) => setSetting('bankAutoSync', v)} />`}
-      ${configured && html`
-        <${Row} onClick=${() => openSheet(BankPickerSheet, {})} chevron=${false}><span class="row-icon">＋</span><span class="grow link-text">Bank verbinden</span><//>
-        <${Row} onClick=${() => openSheet(BankCodeSheet, {})}><span class="row-icon">🔑</span><span class="grow">Freigabe-Code einfügen</span><//>
-        <${Row} onClick=${() => openSheet(BankSetupSheet, {})}><span class="row-icon">⚙️</span><span class="grow">Einrichtung</span><//>`}
+    ${sessions.map((s) => html`
+      <${Row} onClick=${() => openSheet(BankSessionSheet, { sessionId: s.id })}>
+        <span class="row-icon">🏦</span>
+        <span class="grow ellipsis"><span>${s.bank}</span>
+          ${daysLeft(s) !== null && daysLeft(s) < 14
+            ? html`<span class="negative small">${daysLeft(s) < 0 ? 'Freigabe abgelaufen – neu verbinden' : `Freigabe endet am ${fmtDate(s.validUntil.slice(0, 10))} – erneuern`}</span>`
+            : html`<span class="muted small">Zuletzt abgerufen ${lastText}</span>`}</span>
+      <//>`)}
+    ${sessions.length > 0 && html`
+      <${Row} onClick=${busy ? null : sync} chevron=${false}><span class="row-icon">🔄</span><span class="grow link-text">${busy || 'Jetzt abrufen'}</span><//>`}
+    ${sessions.length === 0 && html`
+      <${Row} onClick=${() => openSheet(BankPickerSheet, {})}><span class="row-icon">🏦</span><span class="grow">Bank verbinden</span><//>`}
+    <${Row} onClick=${() => openSheet(BankManageSheet, {})}><span class="row-icon">⚙️</span><span class="grow">Bankverbindung verwalten</span><//>`;
+}
+
+/** Selten gebrauchte Funktionen der Bankverbindung */
+export function BankManageSheet({ close }) {
+  const [, force] = useState(0);
+  const sessions = bankSessions();
+  return html`
+    <${Sheet} title="Bankverbindung" close=${() => close()} cancelLabel="Fertig">
+      <${Section} footer=${`Banken erlauben ohne Anmeldung nur wenige Abrufe pro Tag – automatisch daher höchstens alle ${AUTO_SYNC_HOURS} Stunden.`}>
+        <${Toggle} label="Beim Öffnen automatisch abrufen" checked=${setting('bankAutoSync', true)} onChange=${(v) => { setSetting('bankAutoSync', v); force((x) => x + 1); }} />
+      <//>
+      <${Section} header="Banken">
+        ${sessions.map((s) => html`
+          <${Row} onClick=${() => openSheet(BankSessionSheet, { sessionId: s.id })}>
+            <span class="grow ellipsis"><span>${s.bank}</span>
+              <span class="muted small">${s.accounts.filter((a) => a.accountId).length} von ${s.accounts.length} Konten zugeordnet${s.validUntil ? ` · Freigabe bis ${fmtDate(s.validUntil.slice(0, 10))}` : ''}</span></span>
+          <//>
+          ${daysLeft(s) !== null && daysLeft(s) < 14 && html`
+            <${Row} onClick=${() => openSheet(BankPickerSheet, { query: s.bank })} chevron=${false}><span class="grow link-text">${s.bank} neu verbinden</span><//>`}`)}
+        <${Row} onClick=${() => openSheet(BankPickerSheet, {})} chevron=${false}><span class="grow link-text">＋ Weitere Bank verbinden</span><//>
+      <//>
+      <${Section} footer="Nur nötig, wenn die Bank nach der Freigabe in Safari statt in der App gelandet ist.">
+        <${Row} onClick=${() => openSheet(BankCodeSheet, {})}><span class="grow">Freigabe-Code einfügen</span><//>
+      <//>
+      <${Section}>
+        <${Row} onClick=${() => openSheet(BankSetupSheet, {})}><span class="grow">Einrichtung (Worker, Zugangscode)</span><//>
+      <//>
     <//>`;
 }
 

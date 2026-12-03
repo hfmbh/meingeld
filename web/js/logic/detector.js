@@ -41,7 +41,8 @@ export function step(iso, intervalDef) {
  * @returns [{key, name, category, interval, lastAmount, lastDate, nextDate, paymentIds, monthlyCost, yearlyCost}]
  */
 export function detect(payments, now = today()) {
-  const expenses = payments.filter((p) => p.amount < 0 && countsInStatistics(p.category));
+  // Daueraufträge zählen auch als Umbuchung (z. B. Sparrate aufs Tagesgeld)
+  const expenses = payments.filter((p) => p.amount < 0 && (countsInStatistics(p.category) || p.standingOrder));
   const groups = new Map();
   for (const p of expenses) {
     const key = normalizedKey(p.counterparty, p.purpose) || '';
@@ -65,7 +66,9 @@ export function detect(payments, now = today()) {
     for (let i = 1; i < distinct.length; i++) gaps.push(daysBetween(distinct[i - 1].date, distinct[i].date));
     const medianGap = median(gaps);
     const iv = INTERVALS.find((i) => medianGap >= i.days[0] && medianGap <= i.days[1]);
-    if (!iv || distinct.length < iv.minimumOccurrences) continue;
+    // Dauerauftrag: von der Bank als wiederkehrend gekennzeichnet – zwei Ausführungen reichen
+    const standingOrder = distinct.some((p) => p.standingOrder);
+    if (!iv || distinct.length < (standingOrder ? 2 : iv.minimumOccurrences)) continue;
 
     const irregular = gaps.filter((g) => g < iv.days[0] || g > iv.days[1]).length;
     if (irregular > Math.max(0, Math.floor(gaps.length / 4))) continue;
@@ -74,7 +77,7 @@ export function detect(payments, now = today()) {
     const medianAmount = median(amounts);
     if (medianAmount <= 0) continue;
     const similar = amounts.filter((a) => Math.abs(a - medianAmount) / medianAmount <= 0.2).length;
-    if (similar / amounts.length < 0.75) continue;
+    if (!standingOrder && similar / amounts.length < 0.75) continue;
 
     const last = distinct[distinct.length - 1];
     if (daysBetween(last.date, now) > iv.days[1] * 1.5) continue;
@@ -87,6 +90,8 @@ export function detect(payments, now = today()) {
     contracts.push({
       key,
       name: displayName(last.counterparty, last.purpose),
+      standingOrder,
+      counterpartyIban: last.counterpartyIban || null,
       category: last.category,
       interval: iv.id,
       lastAmount,

@@ -163,3 +163,12 @@ test('Worker: Schlüssel in verschiedenen Formaten, klare Meldung bei ungültige
   }
   assert.deepEqual(await status(pkcs8), { ok: true, missing: [], problem: null });
 });
+
+test('Dauerauftrag aus Bank-Code oder Text erkennen', async () => {
+  const { isStandingOrder } = await import('../web/js/logic/bank.js');
+  assert.equal(isStandingOrder({ bank_transaction_code: { code: 'PMNT', sub_code: 'STDO' } }), true);
+  assert.equal(isStandingOrder({ bank_transaction_code: { proprietary: 'NSTO+117+9310' } }), true);
+  assert.equal(isStandingOrder({ bank_transaction_code: { description: 'DAUERAUFTRAG' } }), true);
+  assert.equal(isStandingOrder({}, 'Miete Januar'), false);
+  assert.equal(toRow(tx({ bank_transaction_code: { sub_code: 'STDO' } })).standingOrder, true);
+});

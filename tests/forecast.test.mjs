@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { detectIncome, forecast, occurrences, project, variableDaily } from '../web/js/logic/forecast.js';
+import { detectIncome, forecast, occurrences, project } from '../web/js/logic/forecast.js';
+import { detect } from '../web/js/logic/detector.js';
 
 const NOW = '2027-01-10';
 
@@ -52,20 +53,6 @@ test('heute fällige Zahlung zählt, sonstige Ausgaben erst ab morgen', () => {
   assert.deepEqual(points, [{ date: NOW, balance: 70 }, { date: '2027-01-11', balance: 65 }]);
 });
 
-test('sonstige Ausgaben: Durchschnitt der letzten drei vollen Monate ohne feste Zahlungen', () => {
-  const tx = [];
-  for (const m of ['10', '11', '12']) {
-    tx.push({ id: `e${m}`, date: `2026-${m}-05`, amount: -310, category: 'lebensmittel' });
-    tx.push({ id: `m${m}`, date: `2026-${m}-01`, amount: -800, category: 'wohnen', contractId: 'c1' });
-    tx.push({ id: `u${m}`, date: `2026-${m}-02`, amount: -500, category: 'umbuchung' });
-    tx.push({ id: `s${m}`, date: `2026-${m}-03`, amount: -20, category: 'abos' });
-  }
-  tx.push({ id: 'neu', date: '2027-01-05', amount: -999, category: 'lebensmittel' }); // laufender Monat zählt nicht
-  const daily = variableDaily(tx, new Set(['s10', 's11', 's12']), NOW);
-  assert.equal(daily, round(930 / 92)); // 1.10.–31.12. = 92 Tage
-  assert.equal(variableDaily([{ id: 'x', date: '2026-12-20', amount: -50, category: 'lebensmittel' }], new Set(), NOW), null);
-});
-
 test('regelmäßige Einnahmen erkennen', () => {
   const tx = ['2026-10-28', '2026-11-27', '2026-12-29'].map((date, i) => ({ id: `g${i}`, date, amount: 2400 + i * 10, counterparty: 'Muster Arbeitgeber GmbH', purpose: 'Lohn', category: 'gehalt' }));
   const found = detectIncome(tx, NOW);
@@ -73,4 +60,20 @@ test('regelmäßige Einnahmen erkennen', () => {
   assert.equal(found[0].interval, 'monthly');
   assert.equal(found[0].lastAmount, 2420);
   assert.equal(found[0].nextDate, '2027-01-29');
+});
+
+test('Daueraufträge: schon ab zwei Ausführungen, auch als Umbuchung', () => {
+  const tx = [
+    { id: 'a', date: '2026-11-01', amount: -150, counterparty: 'Max Mustermann', purpose: 'Sparen', category: 'umbuchung', standingOrder: true, counterpartyIban: 'DE02120300000000202051' },
+    { id: 'b', date: '2026-12-01', amount: -150, counterparty: 'Max Mustermann', purpose: 'Sparen', category: 'umbuchung', standingOrder: true, counterpartyIban: 'DE02120300000000202051' },
+    // ohne Dauerauftrags-Kennzeichen reichen zwei Zahlungen nicht
+    { id: 'c', date: '2026-11-03', amount: -20, counterparty: 'Beispiel Verein', purpose: 'Beitrag', category: 'sonstiges' },
+    { id: 'd', date: '2026-12-03', amount: -20, counterparty: 'Beispiel Verein', purpose: 'Beitrag', category: 'sonstiges' },
+  ];
+  const found = detect(tx, NOW);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].standingOrder, true);
+  assert.equal(found[0].interval, 'monthly');
+  assert.equal(found[0].nextDate, '2027-02-01');
+  assert.equal(found[0].counterpartyIban, 'DE02120300000000202051');
 });

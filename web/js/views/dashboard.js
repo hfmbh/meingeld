@@ -8,7 +8,8 @@ import { TransactionRow } from './transactions.js';
 import { AccountEditor, ImportSheet } from './accounts.js';
 import { loadDemo } from '../demo.js';
 import { loanStatus } from './contracts.js';
-import { ForecastCard } from './forecast.js';
+import { ForecastHero, UpcomingPayments } from './forecast.js';
+import { bankConfigured, bankSessions, daysLeft } from '../bank.js';
 
 export function MonthPicker({ month, onChange }) {
   const current = monthKey(today());
@@ -70,69 +71,67 @@ export function Dashboard() {
   const needsBackup = (state.transactions.length || state.receipts.length) && (!lastBackup || daysBetween(lastBackup, today()) > 30);
   const recent = [...state.transactions].filter(isIncluded).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 5);
 
+  const [allCategories, setAllCategories] = useState(false);
+  const shownCategories = allCategories ? byCategory : byCategory.slice(0, 5);
+  const expiring = bankConfigured() ? bankSessions().filter((sn) => daysLeft(sn) !== null && daysLeft(sn) < 14) : [];
+  const todos = deadlines.length + (openReceipts > 0 ? 1 : 0) + (needsBackup ? 1 : 0) + expiring.length;
+
   return html`
     <${Page} title="Übersicht">
       <${InstallHint} />
-      <${Section}>
-        <div class="row stack">
-          <span class="muted small">Gesamtsaldo</span>
-          <span class="big-number">${euro(total)}</span>
-          <span class="muted small">${included.length} ${included.length === 1 ? 'Konto' : 'Konten'}</span>
-        </div>
-      <//>
+      <${ForecastHero} total=${total} accounts=${included.length} />
+      <${UpcomingPayments} />
 
-      <${ForecastCard} />
+      ${todos > 0 && html`
+        <${Section} header="Zu erledigen">
+          ${deadlines.map(({ contract, terms }) => html`
+            <${Row} href=${link('vertrag', contract.id)}>
+              <span class="row-icon">⏰</span>
+              <span class="grow">${contract.name}<br /><span class="warning small">Kündigungsfrist endet ${fmtRelative(terms.cancelBy)} (${fmtDateLong(terms.cancelBy)})</span></span>
+            <//>`)}
+          ${expiring.map((sn) => html`
+            <${Row} href="#/konten">
+              <span class="row-icon">🏦</span>
+              <span class="grow">${sn.bank}<br /><span class="warning small">${daysLeft(sn) < 0 ? 'Bankfreigabe abgelaufen – neu verbinden' : `Bankfreigabe endet ${fmtRelative(sn.validUntil.slice(0, 10))}`}</span></span>
+            <//>`)}
+          ${openReceipts > 0 && html`
+            <${Row} href="#/belege?filter=offen"><span class="row-icon">🧾</span><span class="grow">${openReceipts} ${openReceipts === 1 ? 'Beleg' : 'Belege'} zuordnen</span><//>`}
+          ${needsBackup && html`
+            <${Row} href="#/konten"><span class="row-icon">💾</span><span class="grow">Sicherung erstellen<br /><span class="muted small">${lastBackup ? `Letzte am ${fmtDateLong(lastBackup)}` : 'Noch keine Sicherung – Daten liegen nur auf diesem Gerät'}</span></span><//>`}
+        <//>`}
 
-      <${Section}>
+      <${Section} header="Monat">
         <${MonthPicker} month=${month} onChange=${setMonth} />
         <div class="row tiles">
           <div class="tile"><span class="muted small">Einnahmen</span><b class="positive">${euro(income)}</b></div>
           <div class="tile"><span class="muted small">Ausgaben</span><b class="negative">${euro(expenses)}</b></div>
           <div class="tile"><span class="muted small">Bilanz</span><b class=${income + expenses >= 0 ? 'positive' : 'negative'}>${euro(income + expenses)}</b></div>
         </div>
+        ${shownCategories.map(([id, v]) => html`
+          <${Row} href=${`#/umsaetze?kategorie=${id}&monat=${month}`}>
+            <${CategoryIcon} id=${id} size=${30} />
+            <span class="grow">${category(id).name}<br /><span class="muted small">${Math.round((v / Math.max(-expenses, 0.01)) * 100)} % der Ausgaben</span></span>
+            <span class="num">${euro(v)}</span>
+          <//>`)}
+        ${byCategory.length > 5 && html`
+          <${Row} onClick=${() => setAllCategories(!allCategories)} chevron=${false}><span class="grow link-text">${allCategories ? 'Weniger anzeigen' : `Alle ${byCategory.length} Kategorien`}</span><//>`}
       <//>
 
-      ${byCategory.length > 0 && html`
-        <${Section} header="Ausgaben nach Kategorie">
-          <div class="row center">
-            <${Donut} items=${byCategory.map(([id, v]) => ({ value: v, color: category(id).color, label: category(id).name }))}
-              center=${html`<span class="muted small">Ausgaben</span><b>${euro(-expenses)}</b>`} />
-          </div>
-          ${byCategory.map(([id, v]) => html`
-            <${Row} href=${`#/umsaetze?kategorie=${id}&monat=${month}`}>
-              <${CategoryIcon} id=${id} size=${30} />
-              <span class="grow">${category(id).name}</span>
-              <span class="right"><span class="num">${euro(v)}</span><br /><span class="muted small">${Math.round((v / Math.max(-expenses, 0.01)) * 100)} %</span></span>
-            <//>`)}
-        <//>`}
-
-      <${Section} header="Verträge & Fixkosten">
+      <${Section} header="Fixkosten & mehr">
         <${Row} href="#/vertraege">
           <span class="row-icon">📄</span>
-          <span class="grow">${active.length} ${active.length === 1 ? 'Vertrag' : 'Verträge'}<br /><span class="muted small">Fixkosten pro Monat</span></span>
-          <b class="num">${euro(sum(active.map(contractMonthly)))}</b>
+          <span class="grow">Verträge<br /><span class="muted small">${active.length} aktiv · pro Monat</span></span>
+          <span class="num">${euro(sum(active.map(contractMonthly)))}</span>
         <//>
-        ${deadlines.map(({ contract, terms }) => html`
-          <${Row} href=${link('vertrag', contract.id)}>
-            <span class="row-icon">⚠️</span>
-            <span class="grow">${contract.name}<br /><span class="warning small">Kündigungsfrist endet ${fmtRelative(terms.cancelBy)} (${fmtDateLong(terms.cancelBy)})</span></span>
-          <//>`)}
         ${loans.length > 0 && html`
           <${Row} href="#/vertraege">
             <span class="row-icon">🏦</span>
-            <span class="grow">${loans.length} ${loans.length === 1 ? 'Kredit' : 'Kredite'}<br /><span class="muted small">Restschuld</span></span>
-            <b class="num">${euro(sum(loans.map((l) => l.remaining)))}</b>
+            <span class="grow">Kredite<br /><span class="muted small">Restschuld</span></span>
+            <span class="num">${euro(sum(loans.map((l) => l.remaining)))}</span>
           <//>`}
         <${Row} href="#/nebenkosten"><span class="row-icon">🏠</span><span class="grow">Nebenkosten</span><//>
         <${Row} href="#/budgets"><span class="row-icon">🎯</span><span class="grow">Budgets</span><//>
-        ${openReceipts > 0 && html`
-          <${Row} href="#/belege?filter=offen"><span class="row-icon">🧾</span><span class="grow warning">${openReceipts} ${openReceipts === 1 ? 'Beleg' : 'Belege'} nicht vollständig zugeordnet</span><//>`}
       <//>
-
-      ${needsBackup && html`
-        <${Section} footer="Deine Daten liegen nur in diesem Browser. Eine Sicherung schützt vor Verlust, z. B. beim Löschen der Browserdaten oder Gerätewechsel.">
-          <${Row} href="#/konten"><span class="row-icon">💾</span><span class="grow">${lastBackup ? `Letzte Sicherung am ${fmtDateLong(lastBackup)}` : 'Noch keine Sicherung erstellt'}</span><//>
-        <//>`}
 
       <${Section} header="Letzte Umsätze">
         ${recent.map((t) => html`<${TransactionRow} t=${t} />`)}

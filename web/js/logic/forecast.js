@@ -1,9 +1,9 @@
 // Vorschau: kommende Zahlungen und voraussichtlicher Kontostand.
 // Reine Rechenlogik ohne Speicherzugriff (testbar).
 
-import { countsInStatistics, interval } from './categories.js';
+import { interval } from './categories.js';
 import { detect, step } from './detector.js';
-import { addDays, addMonths, daysBetween, round2, startOfMonth, sum } from '../util.js';
+import { addDays, daysBetween, round2, sum } from '../util.js';
 
 /**
  * Wiederkehrende Einnahmen erkennen (z. B. Gehalt) – gleiche Erkennung wie bei Ausgaben,
@@ -41,23 +41,8 @@ export function occurrences(series, from, to) {
 }
 
 /**
- * Durchschnittliche sonstige Ausgaben pro Tag (Einkäufe, Tanken …), die keine festen Zahlungen sind.
- * Grundlage: die letzten drei vollen Monate. Ohne mindestens 4 Wochen Daten: null.
- */
-export function variableDaily(transactions, fixedIds, now) {
-  const to = addDays(startOfMonth(now), -1);
-  const firstData = transactions.reduce((min, t) => (t.date < min ? t.date : min), now);
-  const from = [addMonths(startOfMonth(now), -3), firstData].sort().pop();
-  const days = daysBetween(from, to) + 1;
-  if (days < 28) return null;
-  const spent = transactions.filter((t) => t.amount < 0 && t.date >= from && t.date <= to
-    && countsInStatistics(t.category) && !t.contractId && !fixedIds.has(t.id));
-  return round2(-sum(spent.map((t) => t.amount)) / days);
-}
-
-/**
  * Verlauf des Kontostands von heute bis `to`.
- * Heute schon gebuchte Umsätze stecken im Kontostand; sonstige Ausgaben werden ab morgen pro Tag abgezogen.
+ * Heute schon gebuchte Umsätze stecken im Kontostand. `daily` = optionaler Abzug pro Tag (ab morgen).
  */
 export function project({ balance, items, now, to, daily = 0 }) {
   const byDate = new Map();

@@ -180,12 +180,15 @@ export async function syncAll({ onProgress } = {}) {
       if (!account) continue;
       onProgress?.(`${session.bank}: ${account.name} …`);
       // Erster Abruf: so weit zurück wie möglich (die Bank liefert meist 90 Tage bis einige Jahre), danach mit Überlappung
-      const from = link.lastSync ? addDays(link.lastSync, -10) : addDays(today(), -730);
+      // (Version 19: einmal komplett neu abrufen, um Daueraufträge bei älteren Umsätzen zu ergänzen)
+      const full = !link.lastSync || (link.dataVersion || 0) < 19;
+      const from = full ? addDays(today(), -730) : addDays(link.lastSync, -10);
       const rows = toRows(await fetchTransactions(link.uid, from));
       const existing = state.transactions.filter((t) => t.accountId === account.id);
       const { fresh, duplicates } = splitDuplicates(rows, existing, account.id);
       // Duplikate: Mandat/Gläubiger-ID aus der Bank ergänzen, falls der vorhandene Umsatz keine hat
-      const enriched = duplicates.filter(([row, t]) => row.reference && !t.reference).map(([row, t]) => Object.assign(t, { reference: row.reference }));
+      const enriched = duplicates.filter(([row, t]) => (row.reference && !t.reference) || (row.standingOrder && !t.standingOrder))
+        .map(([row, t]) => Object.assign(t, { reference: t.reference || row.reference || null, standingOrder: t.standingOrder || !!row.standingOrder }));
       if (enriched.length) persist({ transactions: enriched });
       const imported = importRows(fresh, account, false);
       result.added += imported.added;
@@ -197,6 +200,7 @@ export async function syncAll({ onProgress } = {}) {
         if (balance !== null && account) setCurrentBalance(account, balance);
       } catch { /* Saldo ist optional */ }
       link.lastSync = today();
+      link.dataVersion = 19;
     }
   }
   saveSessions(sessions);

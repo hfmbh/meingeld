@@ -15,6 +15,7 @@ const amountColumns = ['betrag', 'betrageur', 'betragineur', 'umsatz', 'umsatzin
 const payeeColumns = ['zahlungsempfangerin', 'zahlungsempfanger', 'empfanger', 'payee'];
 const payerColumns = ['zahlungspflichtiger', 'zahlungspflichtige', 'auftraggeber'];
 const counterpartyColumns = ['beguenstigterzahlungspflichtiger', 'begunstigterzahlungspflichtiger', 'namezahlungsbeteiligter', 'namedeszahlungsbeteiligten', 'auftraggeberempfanger', 'auftraggeberbegunstigter', 'begunstigterauftraggeber', 'empfangerauftraggeber', 'gegenpartei', 'counterparty', 'name'];
+export const STANDING_ORDER_RE = /dauerauftrag|standing\s*order|\bSTDO\b/i;
 const purposeColumns = ['verwendungszweck', 'paymentreference', 'beschreibung', 'buchungstext', 'vorgang', 'description'];
 const mandateColumns = ['mandatsreferenz', 'mandatereference', 'mandatsref'];
 const creditorColumns = ['glaubigerid', 'glaeubigerid', 'glaubigeridentifikationsnummer', 'creditorid'];
@@ -204,6 +205,8 @@ export function parse(text) {
       reference,
       purpose,
       key: `${fnv1a(fingerprint)}-${occurrence}`,
+      // Buchungsart (z. B. Spalte „Buchungstext“) verrät Daueraufträge
+      standingOrder: cells.some((v) => STANDING_ORDER_RE.test(v)),
     });
   }
   if (!rows.length) throw new ImportError(ERRORS.noRows);
