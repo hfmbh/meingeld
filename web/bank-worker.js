@@ -61,7 +61,7 @@ async function signingKey(pem) {
 
 /** JWT für die Enable-Banking-API (RS256, 1 Stunde gültig) */
 export async function makeJwt(env, now = Math.floor(Date.now() / 1000)) {
-  const header = b64urlText(JSON.stringify({ typ: 'JWT', alg: 'RS256', kid: env.EB_APP_ID }));
+  const header = b64urlText(JSON.stringify({ typ: 'JWT', alg: 'RS256', kid: String(env.EB_APP_ID).trim() }));
   const payload = b64urlText(JSON.stringify({ iss: 'enablebanking.com', aud: 'api.enablebanking.com', iat: now, exp: now + 3600 }));
   const data = new TextEncoder().encode(`${header}.${payload}`);
   const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', await signingKey(env.EB_PRIVATE_KEY), data);

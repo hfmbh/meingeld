@@ -37,6 +37,9 @@ async function call(method, path, body, config = bankConfig()) {
   if (response.status === 401 && data.error === 'Zugangscode falsch') throw new BankError('Der Zugangscode passt nicht zum Worker (APP_TOKEN).');
   if (response.status === 401 || response.status === 403) {
     const detail = data.message || data.error || '';
+    if (/application/i.test(JSON.stringify(detail))) {
+      throw new BankError(`Enable Banking kennt die Anwendung nicht – bitte EB_APP_ID im Worker prüfen (Application ID der Anwendung, zu der die .pem-Datei gehört). (${typeof detail === 'string' ? detail : JSON.stringify(detail)})`);
+    }
     throw new BankError(`Die Bank hat den Zugriff abgelehnt – vermutlich ist die Freigabe abgelaufen. Bitte die Bank neu verbinden.${detail ? ` (${typeof detail === 'string' ? detail : JSON.stringify(detail)})` : ''}`);
   }
   if (!response.ok) {
