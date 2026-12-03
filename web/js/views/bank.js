@@ -1,7 +1,7 @@
 // Bankverbindung: Einrichtung (Worker), Bank verbinden, Konten zuordnen, Umsätze abrufen.
 
 import { html, useEffect, useState } from '../lib.js';
-import { Labeled, Row, Section, Select, Sheet, TextInput } from '../components.js';
+import { Labeled, Row, Section, Select, Sheet, TextInput, Toggle } from '../components.js';
 import {
   BankError, bankConfig, daysLeft, bankConfigured, bankSessions, clearRedirect, createAccountFor, finishAuthorization, linkAccount, listBanks,
   newToken, pendingRedirect, redirectUrl, removeSession, startAuthorization, syncAll, testWorker,
@@ -28,6 +28,36 @@ function summary(result) {
   return parts.join(', ');
 }
 
+// ---------- Automatischer Abruf ----------
+
+// Banken erlauben ohne Anmeldung nur ca. 4 Abrufe pro Tag (PSD2) – daher höchstens alle 6 Stunden
+export const AUTO_SYNC_HOURS = 6;
+let autoRunning = false;
+let lastAttempt = 0;
+
+/** Beim Öffnen bzw. Zurückkehren in die App neue Umsätze abrufen, wenn der letzte Abruf lange genug her ist */
+export async function autoSync(now = Date.now()) {
+  if (autoRunning || !bankConfigured() || !setting('bankAutoSync', true)) return null;
+  const sessions = bankSessions().filter((s) => s.accounts.some((a) => a.accountId) && (daysLeft(s) ?? 0) >= 0);
+  if (!sessions.length) return null;
+  const last = Date.parse(setting('bankLastSync', '') || '') || 0;
+  const wait = AUTO_SYNC_HOURS * 3600000;
+  if (now - last < wait || now - lastAttempt < wait) return null;
+  autoRunning = true;
+  lastAttempt = now;
+  try {
+    const result = await syncAll();
+    if (result.added) toast(`${result.added} neue Umsätze von der Bank abgerufen`);
+    else if (result.expired.length) toast(`Bankfreigabe abgelaufen: ${result.expired.join(', ')} – unter Konten erneuern`);
+    return result;
+  } catch (e) {
+    toast(`Automatischer Abruf: ${message(e)}`);
+    return null;
+  } finally {
+    autoRunning = false;
+  }
+}
+
 // ---------- Abschnitt auf der Konten-Seite ----------
 
 export function BankSection() {
@@ -47,8 +77,9 @@ export function BankSection() {
     }
   };
 
+  const lastText = last ? `${fmtDateLong(last.slice(0, 10))}, ${new Date(last).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr` : null;
   const footer = configured
-    ? `Abruf über Enable Banking und deinen eigenen Worker. ${last ? `Zuletzt abgerufen: ${fmtDateLong(last.slice(0, 10))}.` : ''}`
+    ? `Abruf über Enable Banking und deinen eigenen Worker. ${lastText ? `Zuletzt abgerufen: ${lastText}.` : ''}`
     : 'Optional: Umsätze direkt von der Bank abrufen statt CSV-Import. Einmalige Einrichtung nötig.';
   return html`
     <${Section} header="Bankverbindung" footer=${footer}>
@@ -66,7 +97,8 @@ export function BankSection() {
             <span class="grow danger">${daysLeft(s) < 0 ? `Freigabe abgelaufen – ${s.bank} neu verbinden` : `Freigabe läuft bald ab – jetzt erneuern`}</span>
           <//>`}`)}
       ${configured && sessions.length > 0 && html`
-        <${Row} onClick=${busy ? null : sync} chevron=${false}><span class="row-icon">🔄</span><span class="grow">${busy || 'Umsätze jetzt abrufen'}</span><//>`}
+        <${Row} onClick=${busy ? null : sync} chevron=${false}><span class="row-icon">🔄</span><span class="grow">${busy || 'Umsätze jetzt abrufen'}</span><//>
+        <${Toggle} label=${`Beim Öffnen automatisch abrufen (höchstens alle ${AUTO_SYNC_HOURS} Std.)`} checked=${setting('bankAutoSync', true)} onChange=${(v) => setSetting('bankAutoSync', v)} />`}
       ${configured && html`
         <${Row} onClick=${() => openSheet(BankPickerSheet, {})} chevron=${false}><span class="row-icon">＋</span><span class="grow link-text">Bank verbinden</span><//>
         <${Row} onClick=${() => openSheet(BankCodeSheet, {})}><span class="row-icon">🔑</span><span class="grow">Freigabe-Code einfügen</span><//>

@@ -7,7 +7,7 @@ import { ContractDetail, ContractsList } from './views/contracts.js';
 import { ReceiptDetail, ReceiptsList } from './views/receipts.js';
 import { Utilities } from './views/utilities.js';
 import { AccountDetail, Accounts, Budgets } from './views/accounts.js';
-import { handleBankRedirect } from './views/bank.js';
+import { autoSync, handleBankRedirect } from './views/bank.js';
 import { pendingRedirect } from './bank.js';
 
 const TABS = [
@@ -96,7 +96,10 @@ if (pendingRedirect() && (!location.hash || location.hash === '#/')) history.rep
 
 init().then(() => {
   render(html`<${App} />`, document.getElementById('app'));
-  handleBankRedirect();
+  if (pendingRedirect()) handleBankRedirect();
+  else setTimeout(() => autoSync(), 500);
+  // Zurück in die App (z. B. aus dem Hintergrund): ebenfalls prüfen
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoSync(); });
 }).catch((e) => {
   console.error(e);
   document.getElementById('app').innerHTML = '<div class="fatal">Die Daten konnten nicht geladen werden. Bitte erlaube Speicher für diese Seite (kein privates Surfen) und lade neu.</div>';
