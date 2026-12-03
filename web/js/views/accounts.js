@@ -1,10 +1,11 @@
-import { html, useState } from '../lib.js';
+import { html, useEffect, useState } from '../lib.js';
 import { Amount, CategoryIcon, Empty, Labeled, Page, ProgressBar, Row, Section, Segmented, Select, Sheet, TextInput, AmountInput, Toggle } from '../components.js';
 import { ACCOUNT_KINDS, CATEGORIES, accountKind, category } from '../logic/categories.js';
 import { decode, parse } from '../logic/csv.js';
 import { parseStatement } from '../logic/statement.js';
 import { loadPdf, recognize } from '../ocr.js';
 import { APP_VERSION } from '../version.js';
+import { KEEP_BACKUPS, markSaved, chooseFolder, ensurePermission, folderSupported, forgetFolder, getFolder, writeBackup } from '../backup-folder.js';
 
 const NEW_ACCOUNT = '__neu';
 
@@ -45,9 +46,22 @@ export function Accounts() {
   const total = sum(state.accounts.filter((a) => a.included !== false).map(balance));
   const lastBackup = setting('lastBackup');
 
+  const [folder, setFolder] = useState(null);
+  useEffect(() => { if (folderSupported()) getFolder().then((h) => setFolder(h || null)); }, []);
+
   const doExport = async () => {
     setBusy(true);
     try {
+      if (folder) {
+        // Zuerst das Schreibrecht holen, solange der Fingertipp noch „frisch“ ist
+        if (!(await ensurePermission(folder))) { toast('Kein Zugriff auf den Sicherungsordner'); return; }
+        const { removed } = await writeBackup(folder, await exportBackup());
+        markSaved();
+        setSetting('lastBackup', today());
+        if (setting('autoBackupBlocked')) setSetting('autoBackupBlocked', false);
+        toast(`Sicherung in „${folder.name}“ gespeichert${removed ? ` · ${removed} alte entfernt` : ''}`);
+        return;
+      }
       const blob = await exportBackup();
       const name = `MeinGeld-Sicherung-${today()}.json`;
       const file = new File([blob], name, { type: 'application/json' });
@@ -119,15 +133,32 @@ export function Accounts() {
         <${Row} onClick=${doExport} chevron=${false}>
           <span class="row-icon">💾</span>
           <span class="grow">${busy ? 'Sicherung wird erstellt …' : 'Sicherung erstellen'}<br />
-            <span class=${`small ${lastBackup ? 'muted' : 'warning'}`}>${lastBackup ? `Letzte am ${fmtDateLong(lastBackup)}` : 'Noch keine – Daten liegen nur auf diesem Gerät'}</span></span>
+            <span class=${`small ${lastBackup ? 'muted' : 'warning'}`}>${lastBackup ? `Letzte am ${fmtDateLong(lastBackup)}` : 'Noch keine – Daten liegen nur auf diesem Gerät'}${folder ? ` · Ordner „${folder.name}“, die letzten ${KEEP_BACKUPS}` : ''}</span>
+            ${folder && setting('autoBackupBlocked') && html`<br /><span class="small warning">Automatische Sicherung braucht deine Erlaubnis – einmal hier tippen</span>`}</span>
         <//>
-        <${Row} onClick=${() => openSheet(SettingsSheet, { doImport, wipe, theme, setTheme })}><span class="row-icon">⚙️</span><span class="grow">Einstellungen</span><//>
+        <${Row} onClick=${() => openSheet(SettingsSheet, { doImport, wipe, theme, setTheme, folder, setFolder })}><span class="row-icon">⚙️</span><span class="grow">Einstellungen</span><//>
       <//>
     <//>`;
 }
 
-function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: setPageTheme }) {
+function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: setPageTheme, folder: initialFolder, setFolder: setPageFolder }) {
   const [theme, setTheme] = useState(initialTheme);
+  const [folder, setFolderState] = useState(initialFolder);
+  const [auto, setAuto] = useState(setting('autoBackup', true));
+  const setFolder = (h) => { setFolderState(h); setPageFolder(h); };
+  const pick = async () => {
+    try {
+      const h = await chooseFolder();
+      setFolder(h);
+      toast(`Sicherungen gehen jetzt nach „${h.name}“`);
+    } catch (e) {
+      if (e?.name !== 'AbortError') toast('Ordner konnte nicht gewählt werden');
+    }
+  };
+  const unpick = async () => { await forgetFolder(); setFolder(null); toast('Sicherungsordner entfernt'); };
+  const folderFooter = folderSupported()
+    ? `Mit festem Ordner landet jede Sicherung dort, und es bleiben nur die neuesten ${KEEP_BACKUPS}; ältere MeinGeld-Sicherungen löscht die App. Andere Dateien im Ordner bleiben unberührt. Automatisch gesichert wird beim Schließen oder Wechseln in eine andere App, wenn sich seit der letzten Sicherung etwas geändert hat.`
+    : 'Dieser Browser kann keinen festen Ordner nutzen (geht in Chrome oder Edge am Computer). Hier wird jede Sicherung zum Speichern oder Teilen angeboten – alte Sicherungen bitte selbst löschen. Alle Daten liegen nur auf diesem Gerät; Sicherungen am besten in Google Drive oder iCloud Drive ablegen.';
   return html`
     <${Sheet} title="Einstellungen" close=${() => close()} cancelLabel="Fertig">
       <${Section} header="Darstellung">
@@ -137,7 +168,12 @@ function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: s
       <${Section} header="Import">
         <${Row} onClick=${() => openSheet(CsvHelp, {})}><span class="grow">So exportierst du Umsätze bei deiner Bank</span><//>
       <//>
-      <${Section} header="Sicherung" footer="Alle Daten liegen nur in diesem Browser auf diesem Gerät. Sicherungen am besten in iCloud Drive oder Google Drive ablegen.">
+      <${Section} header="Sicherung" footer=${folderFooter}>
+        ${folderSupported() && html`
+          <${Row} onClick=${pick} chevron=${false}><span class="grow">Sicherungsordner<br /><span class="muted small">${folder ? `„${folder.name}“ – die letzten ${KEEP_BACKUPS} Sicherungen` : 'Noch keiner – jede Sicherung wird einzeln gespeichert'}</span></span><span class="link-text">${folder ? 'Ändern' : 'Wählen'}</span><//>
+          ${folder && html`
+            <${Toggle} label="Beim Schließen automatisch sichern" checked=${auto} onChange=${(v) => { setSetting('autoBackup', v); setAuto(v); }} />
+            <${Row} onClick=${unpick} chevron=${false}><span class="grow link-text">Ordner nicht mehr verwenden</span><//>`}`}
         <${Row} onClick=${() => { close(); doImport(); }} chevron=${false}><span class="grow link-text">Sicherung wiederherstellen</span><//>
       <//>
       <${Section} header="Daten" footer=${`MeinGeld Version ${APP_VERSION}`}>
