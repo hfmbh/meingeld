@@ -132,7 +132,11 @@ export async function loadPdf(file, maxImagePages = 4, maxTextPages = 80, render
       .map((item) => {
         const [, , , d, e, f] = item.transform;
         const height = Math.abs(d) || item.height || 10;
-        return { text: item.str.trim(), x: e / viewport0.width, y: 1 - (f + height / 2) / viewport0.height, height: height / viewport0.height };
+        // w/em (Breite, Schriftgröße in Seitenbreite): damit getrennte Teile eines Wortes ("f" "ü" "r") wieder zusammenkommen
+        return {
+          text: item.str.trim(), x: e / viewport0.width, y: 1 - (f + height / 2) / viewport0.height, height: height / viewport0.height,
+          w: (item.width || 0) / viewport0.width, em: height / viewport0.width, spaceBefore: /^\s/.test(item.str), spaceAfter: /\s$/.test(item.str),
+        };
       });
     lines.push(...mergeIntoLines(fragments));
   }

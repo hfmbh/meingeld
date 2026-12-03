@@ -4,6 +4,7 @@
 import { categorize, matches, normalize } from './categorizer.js';
 import { parseAmount, parseDate } from './csv.js';
 import { fold, validDate } from '../util.js';
+import { findPlate } from './vehicles.js';
 
 // ---------- Nebenkostenart ----------
 
@@ -44,7 +45,21 @@ export function mergeIntoLines(fragments) {
     }
     if (index >= 0) lines[index].push(f); else lines.push([f]);
   }
-  return lines.map((line) => line.sort((a, b) => a.x - b.x).map((f) => f.text).join('  '));
+  return lines.map((line) => {
+    const sorted = line.sort((a, b) => a.x - b.x);
+    let out = sorted[0].text;
+    for (let i = 1; i < sorted.length; i++) out += separator(sorted[i - 1], sorted[i]) + sorted[i].text;
+    return out;
+  });
+}
+
+/** Abstand zwischen zwei Textteilen: direkt angrenzend = gleiches Wort, kleiner Abstand = Leerzeichen, sonst Spalte */
+function separator(a, b) {
+  if (a.w === undefined || !a.em) return '  ';
+  const gap = b.x - (a.x + a.w);
+  if (gap > a.em * 1.2) return '  ';
+  if (a.spaceAfter || b.spaceBefore || gap > a.em * 0.2) return ' ';
+  return '';
 }
 
 // ---------- Art ----------
@@ -62,6 +77,8 @@ export function detectKind(folded) {
   if (has(['abzuglich geleisteter vorauszahlungen', 'geleistete vorauszahlungen', 'abzuglich vorauszahlungen'])) return 'annualStatement';
   if (has(['jahresabrechnung', 'verbrauchsabrechnung', 'nebenkostenabrechnung', 'betriebskostenabrechnung', 'heizkostenabrechnung', 'schlussrechnung', 'endabrechnung', 'jahresrechnung', 'hausgeldabrechnung'])) return 'annualStatement';
   if (has(['kreditvertrag', 'darlehensvertrag', 'ratenkredit', 'finanzierungsvertrag', 'leasingvertrag'])) return 'contract';
+  // Beitragsrechnung erwähnt den Versicherungsschein oft nur im Text
+  if (has(['beitragsrechnung'])) return 'invoice';
   if (has(['versicherungsschein', 'vertragsbestatigung', 'auftragsbestatigung', 'vertragsubersicht', 'ihr neuer vertrag', 'willkommen bei'])) return 'contract';
   if (has(['rechnung', 'invoice', 'gutschrift', 'beitragsrechnung', 'zahlungsaufforderung', 'abschlagsplan', 'festsetzung', 'bescheid'])) return 'invoice';
   if (has(['kassenbon', 'quittung', 'bar gegeben', 'ruckgeld', 'kartenzahlung', 'summe eur', 'bon-nr', 'beleg-nr'])) return 'receipt';
@@ -137,6 +154,12 @@ export function findValue(labels, lines, lower) {
         if (lower[i + 1].length < 40) {
           const next = extractValue(lines[i + 1]);
           if (next) return next;
+        }
+        // Beschriftung allein in der Zeile, Wert rechts am Ende der nächsten Zeile ("Ihre Kfz-Versicherung …   AB1 2345 6789")
+        if (!rest.trim()) {
+          const last = lines[i + 1].trim().split(/\s{2,}/).pop();
+          const tail = last && last !== lines[i + 1].trim() ? extractValue(last) : null;
+          if (tail && /\p{L}/u.test(tail) && /\d{3}/.test(tail)) return tail;
         }
         // Briefkopf mit mehreren Spalten: genau eine lange Nummer (auch in Zifferngruppen) in der Folgezeile
         if (cols.length > 1 || !rest.trim()) {
@@ -403,7 +426,12 @@ export function findPeriod(lines, lower) {
 
 const COMPANY_MARKERS = [' gmbh ', ' ag ', ' se ', ' kg ', ' ohg ', ' e.v. ', ' e. v. ', ' mbh ', ' kgaa ', ' eg ', ' ug ', ' aor ', 'anstalt des offentlichen rechts', 'stadtwerke', 'versicherung', ' bank ', 'gemeindewerke', 'energie', 'hausverwaltung', 'immobilien', 'beitragsservice', 'finanzamt', 'stadtkasse', 'gemeindekasse', 'zweckverband', 'entsorgungsbetrieb'];
 const IGNORED_ISSUER = ['tilgungsplan', 'anlage', 'berechnung', 'rechnung', 'seite', 'datum', 'kundennummer', 'kunden-nr', 'telefon', 'tel.', 'fax', 'e-mail', 'www.', 'http', 'iban', 'bic', 'steuer', 'ust-id', 'postfach', 'herr ', 'frau ', 'an ', 'betreff',
-  'kopie', 'duplikat', 'elektronische bekanntgabe', 'frau/herr', 'herrn/frau', 'der oberburgermeister', 'die oberburgermeisterin', 'der burgermeister', 'die burgermeisterin', 'der landrat', 'die landratin', 'amt fur', 'eigentumer'];
+  'kopie', 'duplikat', 'elektronische bekanntgabe', 'frau/herr', 'herrn/frau', 'der oberburgermeister', 'die oberburgermeisterin', 'der burgermeister', 'die burgermeisterin', 'der landrat', 'die landratin', 'amt fur', 'eigentumer',
+  'versicherungsschein', 'versicherungsnummer', 'vertragsnummer', 'bitte stets angeben', 'vm-nr'];
+
+// Vermittler/Vergleichsportale sind nicht der Vertragspartner
+const BROKER_RE = /vergleichsportal|vermittler|makler|\bagentur\b|generalvertretung/;
+const isBroker = (folded) => BROKER_RE.test(folded);
 
 const hasCompanyMarker = (text) => {
   const padded = ` ${fold(text).replace(/,/g, ' ')} `;
@@ -420,8 +448,9 @@ function cleanIssuer(line) {
 export function findIssuer(lines, lower) {
   const head = lines.slice(0, 15).map((l, i) => [l, lower[i]]);
   const ignored = (f) => IGNORED_ISSUER.some((w) => f.replace(/^[^\p{L}]+/u, '').startsWith(w));
-  const company = head.find(([o, f]) => hasCompanyMarker(o) && !ignored(f) && cleanIssuer(o).length <= 70);
+  const company = head.find(([o, f]) => hasCompanyMarker(o) && !ignored(f) && !isBroker(f) && !/^(?:ihre?|unsere?)\s/.test(f) && !findAmounts(o).length && cleanIssuer(o).length <= 70);
   if (company) return cleanIssuer(company[0]);
+  const brokerInHead = head.some(([, f]) => isBroker(f));
   // Behörden: "Stadtverwaltung Musterstadt, 12345 Musterstadt" -> "Stadt Musterstadt"
   for (const [o] of head) {
     const m = /\b(Stadt|Gemeinde|Kreis|Landkreis)verwaltung\s+([A-ZÄÖÜ][\p{L}-]+)/u.exec(o) || /\b(Stadt|Gemeinde)\s+([A-ZÄÖÜ][\p{L}-]+)\s*,\s*(?:Amt|Fachbereich|Der Oberbürgermeister|Die Oberbürgermeisterin)/u.exec(o);
@@ -429,13 +458,47 @@ export function findIssuer(lines, lower) {
   }
   // Unterschrift unter dem Brief: "Mit freundlichen Grüßen / Musterbetriebe Musterstadt - AöR"
   for (let i = 0; i < lower.length - 1; i++) {
-    if (!/^(?:mit )?freundliche(?:n|m)? gru(?:ss|ß)(?:en|e)?\b/.test(lower[i].replace(/ß/g, 'ss'))) continue;
+    if (!/^(?:(?:mit )?freundliche(?:n|m)? gru(?:ss|ß)(?:en|e)?|freundlich gru(?:ss|ß)t sie|viele gru(?:ss|ß)e)\b/.test(lower[i].replace(/ß/g, 'ss'))) continue;
     const next = lines[i + 1].replace(/^(?:Ihre?|Ihr)\s+/, '');
     if (hasCompanyMarker(next) && next.length <= 70) return cleanIssuer(next);
+  }
+  // Firma aus der Fußzeile (steht auf jeder Seite, also mehrfach) – v. a. wenn oben nur der Vermittler steht
+  const counts = new Map();
+  for (const line of lines) {
+    for (const seg of line.split(/\s{2,}|\s·\s|\s\|\s|\s\/\s/).map((x) => x.trim())) {
+      const f = fold(seg);
+      if (seg.length > 70 || !hasCompanyMarker(seg) || isBroker(f) || IGNORED_ISSUER.some((w) => f.startsWith(w)) || /^(?:ihre?|unsere?)\s/.test(f)) continue;
+      counts.set(seg, (counts.get(seg) || 0) + 1);
+    }
+  }
+  const footer = [...counts].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1])[0];
+  if (footer) return cleanIssuer(footer[0]);
+  if (brokerInHead) {
+    const anyCompany = [...counts].sort((a, b) => b[1] - a[1])[0];
+    if (anyCompany) return cleanIssuer(anyCompany[0]);
   }
   const fallback = head.find(([o, f]) =>
     (o.match(/\p{L}/gu) || []).length >= 3 && !ignored(f) && !findDates(o).length && !findAmounts(o).length && f.length <= 50);
   return fallback ? cleanIssuer(fallback[0]) : null;
+}
+
+// ---------- Vertragsende (Kündigungs-/Löschungsbestätigung) ----------
+
+const END_PATTERNS = [
+  /vertrag\s+(?:ist|wurde|wird)\s+(?:zum|am|mit\s+ablauf\s+des)\s+(\S+)\s+(?:beendet|gekundigt|aufgehoben|geloscht|erloschen)/,
+  /vertrag\s+endet\s+(?:zum|am|mit\s+ablauf\s+des)\s+(\S+)/,
+  /(?:kundigung|vertragsende|beendigung|loschung)\s+(?:ihres\s+vertrag\w*\s+)?(?:zum|am|per)\s+(\S+)/,
+  /(?:gekundigt|beendet|geloscht)\s+(?:zum|am|per)\s+(\S+)/,
+];
+
+/** Datum, zu dem ein Vertrag laut Schreiben endet */
+export function findContractEnd(folded) {
+  for (const re of END_PATTERNS) {
+    const m = re.exec(folded);
+    const date = m && findDates(m[1])[0];
+    if (date) return date;
+  }
+  return null;
 }
 
 // ---------- Kategorie ----------
@@ -731,7 +794,7 @@ export function parseInvoice(rawLines) {
     contractNumber: findValue(CONTRACT_LABELS, lines, lower),
     customerNumber: findValue(CUSTOMER_LABELS, lines, lower),
     documentDate: findDate(['rechnungsdatum', 'belegdatum', 'datum der rechnung', 'ausstellungsdatum', 'erstellt am', 'abrechnungsdatum', 'datum'], lines, lower),
-    dueDate: findDate(['fallig am', 'fallig', 'zahlbar bis', 'zahlungsziel', 'abbuchung am', 'wird am', 'bitte bis', 'faelligkeit'], lines, lower),
+    dueDate: findDate(['fallig am', 'fallig', 'zahlbar bis', 'abbuchung fruhestens zum', 'buchen wir den falligen beitrag fruhestens zum', 'fruhestens zum', 'zahlungsziel', 'abbuchung am', 'wird am', 'bitte bis', 'faelligkeit'], lines, lower),
     periodStart: null,
     periodEnd: null,
     amount: findTotal(lines, lower),
@@ -750,6 +813,11 @@ export function parseInvoice(rawLines) {
       const dates = findDates(line);
       if (dates.length === 1) { result.documentDate = dates[0]; break; }
     }
+  }
+  if (!result.dueDate) {
+    // "Ihr am 30.11.2026 fälliger Jahresbeitrag" / "frühe-\nstens zum 30.11.2026"
+    const m = /\bam\s+(\d{1,2}\.\d{1,2}\.\d{4})\s+fallig/.exec(full) || /fruhe-?\s*stens\s+(?:zum|am)\s+(\d{1,2}\.\d{1,2}\.\d{4})/.exec(full.replace(/-\n/g, ''));
+    if (m) result.dueDate = parseDate(m[1]);
   }
   const period = findPeriod(lines, lower);
   // Zeiträume aus Rechtsgrundlagen ("Satzung vom 11.07.2001 …") sind kein Abrechnungszeitraum
@@ -778,6 +846,10 @@ export function parseInvoice(rawLines) {
     result.amount = result.newInstallment ?? findTotal(lines, lower, false);
     result.contractStart = findDate(['lieferbeginn', 'vertragsbeginn', 'beginn der belieferung', 'belieferung ab', 'beginnt am', 'seit dem', 'ab dem'], lines, lower);
   }
+
+  result.contractEnd = findContractEnd(lower.join(' '));
+  // Kfz-Unterlagen: Kennzeichen (für die Zuordnung zum Auto)
+  result.plate = /kfz|kraftfahrzeug|kennzeichen/.test(full) ? findPlate(lines.join('  ')) : null;
 
   const plain = lines.join(' ');
   result.utilityKind = result.loan ? null : detectUtility(plain);

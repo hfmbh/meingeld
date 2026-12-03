@@ -7,11 +7,11 @@ import { html, useState } from '../lib.js';
 import { Page, Row, Section } from '../components.js';
 import { dueDates, matchDue, tolerance } from '../logic/plan.js';
 import { category } from '../logic/categories.js';
-import { detect, normalizedKey } from '../logic/detector.js';
+import { detect, inSeries } from '../logic/detector.js';
 import { detectIncome } from '../logic/forecast.js';
 import {
   accountById, assignContractManually, balance, contractAccountId, contractAmountOn, deleteTransaction, markPaid, markPaidRecurring, paymentBase,
-  state, transactionsOfContract,
+  state, transactionsOfContract, update,
 } from '../store.js';
 import { chooseAction, link, toast } from '../ui.js';
 import { bankLinkedAccountIds } from '../bank.js';
@@ -62,7 +62,7 @@ export function monthPlan(key, accountId = selectedAccountId()) {
     const tol = tolerance(d.interval);
     const dates = dueDates({ anchor: d.lastDate, intervalId: d.interval, from, to });
     if (!dates.length) continue;
-    const payments = free.filter((t) => normalizedKey(t.counterparty, t.purpose) === d.key && t.date >= addDays(from, -tol) && t.date <= addDays(to, tol));
+    const payments = free.filter((t) => inSeries(t, d) && t.date >= addDays(from, -tol) && t.date <= addDays(to, tol));
     for (const { date, payment } of matchDue(dates, payments, { tol, sign: d.sign })) {
       items.push({
         kind: d.standingOrder ? 'standingOrder' : 'recurring', recurring: d, name: d.name, category: d.category,
@@ -72,6 +72,29 @@ export function monthPlan(key, accountId = selectedAccountId()) {
       });
     }
   }
+  // 3. Erwartete Erstattungen aus Belegen (Gutschrift, Guthaben, z. B. nach Kündigung)
+  for (const r of state.receipts) {
+    if (!(r.amount < 0) || !['invoice', 'annualStatement'].includes(r.kind)) continue;
+    const date = r.dueDate || r.documentDate;
+    if (!date || date < from || date > to) continue;
+    const c = r.contractId ? state.contracts.find((x) => x.id === r.contractId) : null;
+    const acc = c ? contractAccountId(c) : null;
+    if (accountId && acc && acc !== accountId) continue;
+    if (!acc && accountId && !c) continue;
+    const refund = -r.amount;
+    const linked = r.transactionId ? state.transactions.find((t) => t.id === r.transactionId) : null;
+    // Schon eingegangen, aber nicht verknüpft? Gleicher Betrag bis 45 Tage nach dem Beleg
+    const found = linked || state.transactions.find((t) => !t.planned && Math.abs(t.amount - refund) < 0.01
+      && daysBetween(date, t.date) >= -10 && daysBetween(date, t.date) <= 45 && (!acc || t.accountId === acc));
+    items.push({
+      kind: 'refund', receipt: r, contract: c, name: `Erstattung ${c?.name || r.issuer || r.title || ''}`.trim(), category: c?.category || r.category,
+      href: link('beleg', r.id), interval: 'monthly', date, payment: found || null, amount: found ? found.amount : refund,
+      // Erstattungen dauern oft ein paar Tage – erst nach zwei Wochen als überfällig zeigen
+      status: statusOf(found, date, addDays(now, -14)) === 'overdue' ? 'overdue' : statusOf(found, date, now) === 'overdue' ? 'open' : statusOf(found, date, now),
+      accountId: found?.accountId || acc,
+    });
+  }
+
   // Konten mit Bankverbindung: Umsätze kommen automatisch, dort wird nicht abgehakt
   const linked = bankLinkedAccountIds();
   for (const i of items) i.auto = !!i.accountId && linked.has(i.accountId);
@@ -100,6 +123,13 @@ async function toggle(item) {
     toast(`Haken bei ${item.name} entfernt`);
     return;
   }
+  if (item.kind === 'refund') {
+    const accountId = await chooseAccount(item);
+    if (!accountId) return;
+    const t = markPaidRecurring({ key: `refund-${item.receipt.id}`, counterparty: item.receipt.issuer, purpose: item.name, category: item.category }, item.date, accountId, item.amount);
+    update('receipts', item.receipt, { transactionId: t.id });
+    return;
+  }
   if (item.kind === 'contract') {
     // Schon importiert, aber nicht zugeordnet? Dann lieber zuordnen statt doppelt buchen
     const c = item.contract;
@@ -122,7 +152,7 @@ async function toggle(item) {
   else markPaidRecurring(item.recurring, item.date, accountId, item.amount);
 }
 
-const KIND_TEXT = { contract: '', standingOrder: 'Dauerauftrag · ', recurring: 'regelmäßig · ' };
+const KIND_TEXT = { contract: '', standingOrder: 'Dauerauftrag · ', recurring: 'regelmäßig · ', refund: 'Erstattung erwartet · ' };
 const STATUS_TEXT = {
   booked: (i) => `gebucht am ${fmtDate(i.payment.date)}`,
   checked: (i) => `abgehakt · fällig ${fmtDate(i.date)}`,

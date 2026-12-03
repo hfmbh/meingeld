@@ -11,6 +11,7 @@ import { loanStatus } from './contracts.js';
 import { ForecastHero, UpcomingPayments } from './forecast.js';
 import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 import { bankConfigured, bankSessions, daysLeft } from '../bank.js';
+import { vehicleCosts, vehicles } from './vehicles.js';
 
 export function MonthPicker({ month, onChange }) {
   const current = monthKey(today());
@@ -71,6 +72,7 @@ export function Dashboard() {
   const openReceipts = state.receipts.filter((r) => !r.contractId || (!r.transactionId && r.kind !== 'contract')).length;
   const lastBackup = setting('lastBackup');
   const needsBackup = (state.transactions.length || state.receipts.length) && (!lastBackup || backupDirty() || daysBetween(lastBackup, today()) > 30);
+  const cars = vehicles();
   const recent = [...state.transactions].filter((t) => inSelection(t, accountId)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 5);
 
   const [allCategories, setAllCategories] = useState(false);
@@ -131,6 +133,12 @@ export function Dashboard() {
             <span class="row-icon">🏦</span>
             <span class="grow">Kredite<br /><span class="muted small">Restschuld</span></span>
             <span class="num">${euro(sum(loans.map((l) => l.remaining)))}</span>
+          <//>`}
+        ${cars.length > 0 && html`
+          <${Row} href="#/fahrzeuge">
+            <span class="row-icon">🚗</span>
+            <span class="grow">Fahrzeuge<br /><span class="muted small">${cars.length === 1 ? '1 Auto' : `${cars.length} Autos`} · letzte 12 Monate</span></span>
+            <span class="num">${euro(sum(cars.map((v) => vehicleCosts(v.key))))}</span>
           <//>`}
         <${Row} href="#/nebenkosten"><span class="row-icon">🏠</span><span class="grow">Nebenkosten</span><//>
         <${Row} href="#/budgets"><span class="row-icon">🎯</span><span class="grow">Budgets</span><//>

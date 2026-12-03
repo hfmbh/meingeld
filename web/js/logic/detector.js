@@ -3,6 +3,7 @@
 
 import { INTERVALS, countsInStatistics } from './categories.js';
 import { addDays, addMonths, daysBetween, today } from '../util.js';
+import { findPlate, plateKey } from './vehicles.js';
 
 const STOPWORDS = new Set(['gmbh', 'ag', 'se', 'co', 'kg', 'bv', 'ltd', 'inc', 'sagt', 'danke', 'end', 'to', 'ref']);
 
@@ -45,22 +46,65 @@ export function detect(payments, now = today()) {
   const expenses = payments.filter((p) => p.amount < 0 && (countsInStatistics(p.category) || p.standingOrder));
   const groups = new Map();
   for (const p of expenses) {
-    const key = normalizedKey(p.counterparty, p.purpose) || '';
-    if (!key) continue;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(p);
+    const base = normalizedKey(p.counterparty, p.purpose) || '';
+    if (!base) continue;
+    // Gleicher Empfänger, verschiedene Autos (Kfz-Steuer, Versicherung): je Kennzeichen eine Reihe
+    const plate = findPlate([p.counterparty, p.purpose].filter(Boolean).join(' '));
+    const key = plate ? `${base} ${plateKey(plate).toLowerCase()}` : base;
+    if (!groups.has(key)) groups.set(key, { base, plate, list: [] });
+    groups.get(key).list.push(p);
   }
 
   const contracts = [];
-  for (const [key, group] of groups) {
-    if (group.length < 2) continue;
+  const queue = [...groups].map(([key, g]) => ({ key, ...g, split: false }));
+  while (queue.length) {
+    const { key, base, plate, list: group, split, band } = queue.shift();
+    const found = evaluate(key, group, now);
+    if (found) { contracts.push({ ...found, baseKey: base, plate: plate || null, band: band || null }); continue; }
+    // Mehrere Verträge beim selben Empfänger ohne Unterscheidungsmerkmal (z. B. Kfz-Steuer für drei Autos):
+    // nach Betrag aufteilen und jede Gruppe einzeln prüfen
+    if (split || group.length < 4) continue;
+    for (const cluster of amountClusters(group)) {
+      if (cluster.length === group.length) break;
+      const amounts = cluster.map((p) => Math.abs(p.amount));
+      const lo = Math.min(...amounts); const hi = Math.max(...amounts);
+      queue.push({ key: `${key} ~${Math.round(median(amounts))}`, base, plate, list: cluster, split: true, band: [lo * 0.9, hi * 1.1] });
+    }
+  }
+  return contracts.sort((a, b) => b.monthlyCost - a.monthlyCost);
+}
+
+/** Zahlungen nach Betrag gruppieren (benachbarte Beträge mit höchstens 15 % Abstand) */
+function amountClusters(group) {
+  const sorted = [...group].sort((a, b) => Math.abs(a.amount) - Math.abs(b.amount));
+  const out = [];
+  for (const p of sorted) {
+    const last = out[out.length - 1];
+    const prev = last && Math.abs(last[last.length - 1].amount);
+    if (last && Math.abs(Math.abs(p.amount) - prev) / prev <= 0.15) last.push(p); else out.push([p]);
+  }
+  return out;
+}
+
+/** Gehört ein Umsatz zu einer erkannten Reihe? (gleicher Empfänger, ggf. gleiches Kennzeichen und Betragsband) */
+export function inSeries(t, d) {
+  if (normalizedKey(t.counterparty, t.purpose) !== (d.baseKey || d.key)) return false;
+  const plate = findPlate([t.counterparty, t.purpose].filter(Boolean).join(' '));
+  if (d.plate ? plateKey(plate) !== plateKey(d.plate) : !!plate && d.baseKey && d.baseKey !== d.key && !d.band) return false;
+  if (d.band) { const a = Math.abs(t.amount); if (a < d.band[0] || a > d.band[1]) return false; }
+  return true;
+}
+
+function evaluate(key, group, now) {
+  {
+    if (group.length < 2) return null;
     const sorted = [...group].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     const distinct = [];
     for (const p of sorted) {
       if (distinct.length && distinct[distinct.length - 1].date === p.date) continue;
       distinct.push(p);
     }
-    if (distinct.length < 2) continue;
+    if (distinct.length < 2) return null;
 
     const gaps = [];
     for (let i = 1; i < distinct.length; i++) gaps.push(daysBetween(distinct[i - 1].date, distinct[i].date));
@@ -68,26 +112,26 @@ export function detect(payments, now = today()) {
     const iv = INTERVALS.find((i) => medianGap >= i.days[0] && medianGap <= i.days[1]);
     // Dauerauftrag: von der Bank als wiederkehrend gekennzeichnet – zwei Ausführungen reichen
     const standingOrder = distinct.some((p) => p.standingOrder);
-    if (!iv || distinct.length < (standingOrder ? 2 : iv.minimumOccurrences)) continue;
+    if (!iv || distinct.length < (standingOrder ? 2 : iv.minimumOccurrences)) return null;
 
     const irregular = gaps.filter((g) => g < iv.days[0] || g > iv.days[1]).length;
-    if (irregular > Math.max(0, Math.floor(gaps.length / 4))) continue;
+    if (irregular > Math.max(0, Math.floor(gaps.length / 4))) return null;
 
     const amounts = distinct.map((p) => Math.abs(p.amount));
     const medianAmount = median(amounts);
-    if (medianAmount <= 0) continue;
+    if (medianAmount <= 0) return null;
     const similar = amounts.filter((a) => Math.abs(a - medianAmount) / medianAmount <= 0.2).length;
-    if (!standingOrder && similar / amounts.length < 0.75) continue;
+    if (!standingOrder && similar / amounts.length < 0.75) return null;
 
     const last = distinct[distinct.length - 1];
-    if (daysBetween(last.date, now) > iv.days[1] * 1.5) continue;
+    if (daysBetween(last.date, now) > iv.days[1] * 1.5) return null;
 
     let next = step(last.date, iv);
     let guard = 0;
     while (next < now && guard++ < 1000) next = step(next, iv);
 
     const lastAmount = Math.abs(last.amount);
-    contracts.push({
+    return {
       key,
       name: displayName(last.counterparty, last.purpose),
       standingOrder,
@@ -104,7 +148,6 @@ export function detect(payments, now = today()) {
       paymentIds: sorted.map((p) => p.id),
       monthlyCost: lastAmount * iv.monthlyFactor,
       yearlyCost: lastAmount * iv.monthlyFactor * 12,
-    });
+    };
   }
-  return contracts.sort((a, b) => b.monthlyCost - a.monthlyCost);
 }

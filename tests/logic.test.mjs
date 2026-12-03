@@ -685,3 +685,38 @@ test('CSV: Buchungstext „Dauerauftrag“ wird erkannt', () => {
   assert.equal(rows[0].standingOrder, true);
   assert.equal(rows[1].standingOrder, false);
 });
+
+test('Versicherung über Vermittler: Aussteller, Nummer, Fälligkeit, Vertragsende', () => {
+  const footer = 'Muster Allgemeine Versicherung AG  Bei Fragen zu Ihrem Vertrag  Im Schadenfall';
+  const bill = parseInvoice([
+    'Seite 1 von 2', 'VM-Nr. 000000-000', 'Herr', 'Max Mustermann', 'Musterstraße 1', '12345 Musterstadt',
+    'Beispiel Vergleichsportal für Kfz-Vers. GmbH, kfz@beispiel.de',
+    'Bitte stets angeben', 'Versicherungsschein-Nummer', 'Ihre Kfz-Versicherung Basis 1.0  N  AB1 2345 6789 01',
+    'Beitragsrechnung vom 24.10.2026', 'Kfz-Haftpflicht  300,00 EUR', 'Kaskoversicherung  500,00 EUR',
+    'Ihr am 30.11.2026 fälliger Jahresbeitrag', '800,00 EUR', 'Sie erhalten dann einen geänderten Versicherungsschein', footer,
+    'Seite 2 von 2', footer,
+  ]);
+  assert.equal(bill.kind, 'invoice');
+  assert.equal(bill.issuer, 'Muster Allgemeine Versicherung AG');
+  assert.equal(bill.contractNumber, 'AB1 2345 6789 01');
+  assert.equal(bill.dueDate, '2026-11-30');
+  assert.equal(bill.contractEnd, null);
+  assert.equal(bill.category, 'versicherungen');
+
+  const end = parseInvoice([
+    'Ihr Vermittler:  01.12.2026', 'Beispiel Vergleichsportal für Kfz-Vers. GmbH', 'Versicherungsschein-Nummer', 'AB1 2345 6789 01',
+    'Beitragsrechnung zur Löschungsbestätigung vom 30.11.2026', 'Ihr Vertrag ist zum 01.12.2026 beendet.',
+    'Gutschrift gesamt  -800,00 EUR', 'Verbleibendes Guthaben  800,00 EUR', 'Freundlich grüßt Sie', 'Ihre Muster Allgemeine Versicherung AG', footer,
+  ]);
+  assert.equal(end.kind, 'invoice');
+  assert.equal(end.issuer, 'Muster Allgemeine Versicherung AG');
+  assert.equal(end.contractEnd, '2026-12-01');
+  assert.equal(end.amount, -800);
+});
+
+test('PDF-Textteile eines Wortes werden ohne Leerzeichen verbunden', () => {
+  const f = (text, x, w, extra = {}) => ({ text, x, w, y: 0.5, height: 0.012, em: 0.017, ...extra });
+  assert.deepEqual(mergeIntoLines([f('Freundlich gr', 0.1, 0.15), f('ü', 0.25, 0.01), f('ßt Sie', 0.26, 0.06), f('30.11.2026', 0.8, 0.08)]),
+    ['Freundlich grüßt Sie  30.11.2026']);
+  assert.deepEqual(mergeIntoLines([f('Ihr', 0.1, 0.03, { spaceAfter: true }), f('Vertrag', 0.13, 0.07)]), ['Ihr Vertrag']);
+});

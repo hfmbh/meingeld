@@ -5,6 +5,7 @@ import { matches, normalize } from './categorizer.js';
 import { normalizedKey } from './detector.js';
 import { CREDITOR_ID_RE, compact } from './invoice.js';
 import { daysBetween } from '../util.js';
+import { findPlate, plateKey } from './vehicles.js';
 
 export const THRESHOLD = 50;
 
@@ -64,6 +65,14 @@ export function scoreContractPayment(contract, payment) {
   // Steht die Vertrags- oder Bescheidnummer im Text, hat sich nur das Mandat geändert (z. B. neues Konto).
   if (mandate && payMandate && !text.includes(mandate) && !numberHit) {
     return { id: contract.id, score: 0, reasons: ['andere Mandatsreferenz'] };
+  }
+
+  // Kfz: anderes Kennzeichen = anderes Auto = anderer Vertrag
+  const contractPlate = plateKey(contract.plate);
+  const payPlate = plateKey(findPlate(paymentText(payment)));
+  if (contractPlate && payPlate) {
+    if (contractPlate !== payPlate) return { id: contract.id, score: 0, reasons: ['anderes Kennzeichen'] };
+    score += 60; reasons.push('Kennzeichen');
   }
 
   let strongIdentity = false;

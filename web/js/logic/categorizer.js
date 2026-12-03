@@ -36,6 +36,8 @@ export const expenseRules = [
   rule('kredite', ['ratenkredit', 'kreditrate', 'kreditvertrag', 'darlehensrate', 'darlehen', 'tilgung', 'annuitat', 'consors finanz', 'bnp paribas',
     'targobank', 'santander consumer', 'creditplus', 'bank11', 'auxmoney', 'smava', 'oyak anker', 'hanseatic bank', 'skg bank', 'ratenzahlung',
     'teilzahlung', 'finanzierungsrate', 'leasingrate', 'leasing']),
+  // Kfz-Steuer vor Mobilität (sonst greift dort "kfz")
+  rule('steuern', ['hauptzollamt', 'kraftfahrzeugsteuer', 'kfz-steuer', 'kfz steuer', 'kfzsteuer']),
   rule('wohnen', ['miete', 'kaltmiete', 'warmmiete', 'hausverwaltung', 'wohnungsbau', 'vonovia', 'deutsche wohnen', 'leg immobilien', 'hausgeld', 'baufinanzierung', 'wohnungsgenossenschaft']),
   rule('nebenkosten', ['stadtwerke', 'strom', 'erdgas', 'gas', 'e.on', 'eon', 'vattenfall', 'enbw', 'rwe', 'tibber', 'ostrom', 'lichtblick', 'yello', 'naturstrom', 'rundfunk', 'beitragsservice', 'ard zdf', 'wasserversorgung', 'abwasser', 'nebenkosten', 'fernwärme', 'müllabfuhr', 'abfallwirtschaft']),
   rule('telekommunikation', ['telekom', 'vodafone', 'o2', 'telefonica', '1&1', '1und1', 'congstar', 'freenet', 'mobilcom', 'aldi talk', 'fraenk', 'drillisch', 'winsim', 'pyur', 'kabel deutschland', 'netcologne', 'm-net']),
@@ -50,7 +52,7 @@ export const expenseRules = [
   rule('reisen', ['booking.com', 'airbnb', 'lufthansa', 'ryanair', 'eurowings', 'easyjet', 'condor', 'tui', 'expedia', 'hotel', 'hostel', 'ferienwohnung', 'check24 reise', 'flughafen']),
   rule('bildung', ['udemy', 'coursera', 'volkshochschule', 'vhs', 'hochschule', 'universität', 'semesterbeitrag', 'studierendenwerk', 'thalia', 'hugendubel', 'buchhandlung', 'fahrschule']),
   rule('kinder', ['kita', 'kindergarten', 'kindertagesstätte', 'hort', 'elternbeitrag', 'schulgeld', 'mytoys', 'babymarkt']),
-  rule('steuern', ['finanzamt', 'bundeskasse', 'kfz-steuer', 'grundsteuer', 'grundbesitzabgaben', 'hundesteuer', 'steuerberater', 'gemeindekasse', 'stadtkasse']),
+  rule('steuern', ['finanzamt', 'bundeskasse', 'hauptzollamt', 'kraftfahrzeugsteuer', 'kfz-steuer', 'grundsteuer', 'grundbesitzabgaben', 'hundesteuer', 'steuerberater', 'gemeindekasse', 'stadtkasse']),
   rule('spenden', ['spende', 'unicef', 'wikimedia', 'ärzte ohne grenzen', 'greenpeace', 'wwf', 'caritas', 'diakonie', 'rotes kreuz', 'drk', 'brot für die welt', 'nabu']),
   rule('gebuehren', ['entgelt', 'kontoführung', 'gebühr', 'sollzins', 'dispozins', 'zinsen', 'rechnungsabschluss', 'abschluss']),
   rule('bargeld', ['geldautomat', 'bargeld', 'auszahlung', 'atm', 'bargeldauszahlung', 'cash']),
