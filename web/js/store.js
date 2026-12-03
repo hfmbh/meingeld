@@ -75,7 +75,7 @@ const getAll = (name) => new Promise((resolve, reject) => {
 });
 
 /** Objekte speichern (put). `changes` = { storeName: [obj, ...] } */
-function persist(changes) {
+export function persist(changes) {
   const names = Object.keys(changes).filter((n) => changes[n].length);
   if (!names.length) return Promise.resolve();
   return tx(names, 'readwrite', (t) => {

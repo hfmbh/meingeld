@@ -7,6 +7,8 @@ import { ContractDetail, ContractsList } from './views/contracts.js';
 import { ReceiptDetail, ReceiptsList } from './views/receipts.js';
 import { Utilities } from './views/utilities.js';
 import { AccountDetail, Accounts, Budgets } from './views/accounts.js';
+import { handleBankRedirect } from './views/bank.js';
+import { pendingRedirect } from './bank.js';
 
 const TABS = [
   { route: '', label: 'Übersicht', icon: 'M3 12a9 9 0 1 0 9-9v9H3Z M13 2.5A9 9 0 0 1 21.5 11H13V2.5Z', match: ['', 'nebenkosten', 'budgets'] },
@@ -89,7 +91,13 @@ function App() {
     </div>`;
 }
 
-init().then(() => render(html`<${App} />`, document.getElementById('app'))).catch((e) => {
+// Rückkehr von der Bank: auf der Konten-Seite weitermachen
+if (pendingRedirect() && (!location.hash || location.hash === '#/')) history.replaceState(null, '', `${location.pathname}${location.search}#/konten`);
+
+init().then(() => {
+  render(html`<${App} />`, document.getElementById('app'));
+  handleBankRedirect();
+}).catch((e) => {
   console.error(e);
   document.getElementById('app').innerHTML = '<div class="fatal">Die Daten konnten nicht geladen werden. Bitte erlaube Speicher für diese Seite (kein privates Surfen) und lade neu.</div>';
 });

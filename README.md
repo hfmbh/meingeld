@@ -39,6 +39,15 @@ Nach dem ersten Öffnen funktioniert die App auch offline. Die Texterkennung lä
 ### Nebenkosten
 *Übersicht → Nebenkosten*: Strom, Gas, Fernwärme, Wasser, Müll, Grundsteuer, Hausgeld, Betriebskosten und Rundfunkbeitrag pro Jahr. Du siehst die bezahlten Abschläge, ein Diagramm pro Monat, Abrechnungen mit Nachzahlung oder Guthaben und Nebenkosten-Zahlungen, die noch keinem Vertrag zugeordnet sind.
 
+### Bankverbindung (optional)
+Umsätze können direkt von der Bank abgerufen werden (PSD2 über [Enable Banking](https://enablebanking.com), für Privatpersonen mit eigenen Konten kostenlos). Damit der private Schlüssel nicht im Browser liegt, läuft ein kleiner eigener [Cloudflare Worker](https://workers.cloudflare.com) dazwischen – Code: [`web/bank-worker.js`](web/bank-worker.js).
+
+1. Enable Banking: Anwendung (Production) anlegen, Redirect-URL = Adresse der App, eigene Konten unter „Link accounts“ verknüpfen.
+2. Cloudflare: Worker anlegen, Code aus `bank-worker.js` einfügen, Variablen `EB_APP_ID`, `EB_PRIVATE_KEY` (Inhalt der .pem-Datei) und `APP_TOKEN` setzen.
+3. In der App: Konten → Bankverbindung einrichten → Worker-Adresse und Zugangscode eintragen → Bank verbinden.
+
+Bereits per CSV importierte Umsätze werden erkannt und nicht doppelt angelegt. Die Freigabe der Bank gilt höchstens 180 Tage und muss dann erneuert werden.
+
 ### Wichtig: Sicherung
 Die Daten liegen im Speicher des Browsers. Wenn du die Browserdaten löschst, das Gerät wechselst oder (bei Safari) die App sehr lange nicht öffnest, können sie verloren gehen. Erstelle deshalb unter **Konten → Sicherung erstellen** regelmäßig eine Sicherungsdatei, z. B. in iCloud Drive oder Google Drive. Sie enthält auch die Belegfotos. Mit **Sicherung wiederherstellen** holst du alles zurück, auch auf einem anderen Gerät. Die Übersicht erinnert dich nach 30 Tagen.
 
