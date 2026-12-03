@@ -40,6 +40,57 @@ export function applyTheme(theme) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#000000' : '#f2f2f7');
 }
 
+const IS_MOBILE = () => /iphone|ipad|android/i.test(navigator.userAgent);
+
+/** Sicherung erstellen: in den festen Ordner (falls gewählt), sonst Teilen (Handy) bzw. Herunterladen */
+export async function createBackup() {
+  try {
+    const folder = folderSupported() ? await getFolder() : null;
+    if (folder) {
+      // Zuerst das Schreibrecht holen, solange der Fingertipp noch „frisch“ ist
+      if (!(await ensurePermission(folder))) { toast('Kein Zugriff auf den Sicherungsordner'); return false; }
+      const { removed } = await writeBackup(folder, await exportBackup());
+      markSaved();
+      backupDone();
+      toast(`Sicherung in „${folder.name}“ gespeichert${removed ? ` · ${removed} alte entfernt` : ''}`);
+      return true;
+    }
+    const blob = await exportBackup();
+    const file = (name) => new File([blob], name, { type: 'application/json' });
+    if (IS_MOBILE() && navigator.canShare?.({ files: [file('x.json')] })) {
+      // Feste Namen 1–3 im Wechsel: Beim Speichern in denselben Ordner „Ersetzen“ wählen,
+      // dann liegen dort immer nur die letzten drei Sicherungen.
+      const slot = (setting('backupSlot', 0) % KEEP_BACKUPS) + 1;
+      await navigator.share({ files: [file(`MeinGeld-Sicherung-${slot}.json`)], title: 'MeinGeld-Sicherung' });
+      setSetting('backupSlot', slot);
+      backupDone();
+      toast(`Sicherung ${slot} von ${KEEP_BACKUPS} erstellt`);
+      return true;
+    }
+    const name = `MeinGeld-Sicherung-${today()}.json`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    backupDone();
+    toast('Sicherung erstellt');
+    return true;
+  } catch (e) {
+    if (e?.name !== 'AbortError') toast('Sicherung fehlgeschlagen');
+    return false;
+  }
+}
+
+function backupDone() {
+  setSetting('lastBackup', today());
+  setSetting('backupDirty', false);
+  if (setting('autoBackupBlocked')) setSetting('autoBackupBlocked', false);
+}
+
+/** Gibt es Änderungen seit der letzten Sicherung? */
+export const backupDirty = () => !!setting('backupDirty') && (state.transactions.length > 0 || state.receipts.length > 0);
+
 export function Accounts() {
   const [busy, setBusy] = useState(false);
   const [theme, setTheme] = useState(readTheme);
@@ -51,36 +102,7 @@ export function Accounts() {
 
   const doExport = async () => {
     setBusy(true);
-    try {
-      if (folder) {
-        // Zuerst das Schreibrecht holen, solange der Fingertipp noch „frisch“ ist
-        if (!(await ensurePermission(folder))) { toast('Kein Zugriff auf den Sicherungsordner'); return; }
-        const { removed } = await writeBackup(folder, await exportBackup());
-        markSaved();
-        setSetting('lastBackup', today());
-        if (setting('autoBackupBlocked')) setSetting('autoBackupBlocked', false);
-        toast(`Sicherung in „${folder.name}“ gespeichert${removed ? ` · ${removed} alte entfernt` : ''}`);
-        return;
-      }
-      const blob = await exportBackup();
-      const name = `MeinGeld-Sicherung-${today()}.json`;
-      const file = new File([blob], name, { type: 'application/json' });
-      if (navigator.canShare?.({ files: [file] }) && /iphone|ipad|android/i.test(navigator.userAgent)) {
-        await navigator.share({ files: [file], title: 'MeinGeld-Sicherung' });
-      } else {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = name;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      }
-      setSetting('lastBackup', today());
-      toast('Sicherung erstellt');
-    } catch (e) {
-      if (e?.name !== 'AbortError') toast('Sicherung fehlgeschlagen');
-    } finally {
-      setBusy(false);
-    }
+    try { await createBackup(); } finally { setBusy(false); }
   };
 
   const doImport = () => {
@@ -133,7 +155,7 @@ export function Accounts() {
         <${Row} onClick=${doExport} chevron=${false}>
           <span class="row-icon">💾</span>
           <span class="grow">${busy ? 'Sicherung wird erstellt …' : 'Sicherung erstellen'}<br />
-            <span class=${`small ${lastBackup ? 'muted' : 'warning'}`}>${lastBackup ? `Letzte am ${fmtDateLong(lastBackup)}` : 'Noch keine – Daten liegen nur auf diesem Gerät'}${folder ? ` · Ordner „${folder.name}“, die letzten ${KEEP_BACKUPS}` : ''}</span>
+            <span class=${`small ${lastBackup && !backupDirty() ? 'muted' : 'warning'}`}>${lastBackup ? `Letzte am ${fmtDateLong(lastBackup)}${backupDirty() ? ' · seitdem neue Daten' : ''}` : 'Noch keine – Daten liegen nur auf diesem Gerät'}${folder ? ` · Ordner „${folder.name}“, die letzten ${KEEP_BACKUPS}` : ''}</span>
             ${folder && setting('autoBackupBlocked') && html`<br /><span class="small warning">Automatische Sicherung braucht deine Erlaubnis – einmal hier tippen</span>`}</span>
         <//>
         <${Row} onClick=${() => openSheet(SettingsSheet, { doImport, wipe, theme, setTheme, folder, setFolder })}><span class="row-icon">⚙️</span><span class="grow">Einstellungen</span><//>
@@ -158,7 +180,9 @@ function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: s
   const unpick = async () => { await forgetFolder(); setFolder(null); toast('Sicherungsordner entfernt'); };
   const folderFooter = folderSupported()
     ? `Mit festem Ordner landet jede Sicherung dort, und es bleiben nur die neuesten ${KEEP_BACKUPS}; ältere MeinGeld-Sicherungen löscht die App. Andere Dateien im Ordner bleiben unberührt. Automatisch gesichert wird beim Schließen oder Wechseln in eine andere App, wenn sich seit der letzten Sicherung etwas geändert hat.`
-    : 'Dieser Browser kann keinen festen Ordner nutzen (geht in Chrome oder Edge am Computer). Hier wird jede Sicherung zum Speichern oder Teilen angeboten – alte Sicherungen bitte selbst löschen. Alle Daten liegen nur auf diesem Gerät; Sicherungen am besten in Google Drive oder iCloud Drive ablegen.';
+    : IS_MOBILE()
+      ? `Die Sicherungen heißen abwechselnd „MeinGeld-Sicherung-1“ bis „-${KEEP_BACKUPS}“. Im Teilen-Menü „In Dateien sichern“ wählen, immer denselben Ordner (am besten in iCloud Drive) und bei Nachfrage „Ersetzen“ – dann liegen dort immer nur die letzten ${KEEP_BACKUPS}. Nach Änderungen erinnert die Übersicht ans Sichern.`
+      : 'Dieser Browser kann keinen festen Ordner nutzen (geht in Chrome oder Edge). Jede Sicherung wird heruntergeladen – alte bitte selbst löschen. Nach Änderungen erinnert die Übersicht ans Sichern.';
   return html`
     <${Sheet} title="Einstellungen" close=${() => close()} cancelLabel="Fertig">
       <${Section} header="Darstellung">

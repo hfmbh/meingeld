@@ -76,13 +76,18 @@ const getAll = (name) => new Promise((resolve, reject) => {
 
 // Zähler für Datenänderungen (für die automatische Sicherung beim Schließen).
 // Reine Anzeige-Einstellungen zählen nicht.
-const VOLATILE_SETTINGS = new Set(['lastBackup', 'accountFilter', 'autoBackupBlocked']);
+const VOLATILE_SETTINGS = new Set(['lastBackup', 'accountFilter', 'autoBackupBlocked', 'backupDirty', 'backupSlot']);
 let revision = 0;
 export const dataRevision = () => revision;
 function bump(changes) {
   for (const [n, list] of Object.entries(changes)) {
     if (!list.length) continue;
-    if (n !== 'settings' || list.some((x) => !VOLATILE_SETTINGS.has(typeof x === 'string' ? x : x.key))) { revision++; return; }
+    if (n !== 'settings' || list.some((x) => !VOLATILE_SETTINGS.has(typeof x === 'string' ? x : x.key))) {
+      revision++;
+      // Merken (auch über Neustarts), dass es Neues zu sichern gibt
+      if (!state.settings.backupDirty) queueMicrotask(() => setSetting('backupDirty', true));
+      return;
+    }
   }
 }
 

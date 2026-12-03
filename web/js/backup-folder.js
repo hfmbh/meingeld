@@ -111,6 +111,7 @@ export async function autoBackup() {
     await writeBackup(handle, await exportBackup());
     savedRevision = rev;
     setSetting('lastBackup', today());
+    setSetting('backupDirty', false);
     if (setting('autoBackupBlocked')) setSetting('autoBackupBlocked', false);
   } catch (e) {
     console.warn('Automatische Sicherung fehlgeschlagen', e);
