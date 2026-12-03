@@ -7,15 +7,16 @@ import { detect } from '../logic/detector.js';
 import { detectIncome, forecast, occurrences } from '../logic/forecast.js';
 import { balance, contractActive, isIncluded, nextPayment, setSetting, setting, state } from '../store.js';
 import { link } from '../ui.js';
+import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 import { addDays, addMonths, euro, fmtDate, fmtDateLong, fmtDay, fmtMonth, monthKey, startOfMonth, sum, today } from '../util.js';
 
 const endOfMonth = (iso, plus = 0) => addDays(startOfMonth(addMonths(startOfMonth(iso), plus + 1)), -1);
 
 /** Zahlungsreihen aus Verträgen und erkannten wiederkehrenden Zahlungen */
-export function forecastInput(now = today()) {
-  const transactions = state.transactions.filter(isIncluded);
+export function forecastInput(now = today(), accountId = selectedAccountId()) {
+  const transactions = state.transactions.filter((t) => inSelection(t, accountId));
   const series = [];
-  for (const c of state.contracts.filter(contractActive)) {
+  for (const c of state.contracts.filter((c) => contractActive(c) && contractInSelection(c, accountId))) {
     if (!c.amount && !c.schedule?.length) continue;
     const income = !!category(c.category).income;
     series.push({
@@ -29,13 +30,13 @@ export function forecastInput(now = today()) {
   const expenses = detect(free, now);
   const incomes = detectIncome(free, now);
   // Daueraufträge auf eigene Konten in der App sind nur Umbuchungen (heben sich im Gesamtsaldo auf)
-  const ownIbans = new Set(state.accounts.filter((a) => a.included !== false && a.iban).map((a) => a.iban.replace(/\s/g, '').toUpperCase()));
+  const ownIbans = new Set(selectedAccounts(accountId).filter((a) => a.iban).map((a) => a.iban.replace(/\s/g, '').toUpperCase()));
   for (const d of expenses) {
     if (d.counterpartyIban && ownIbans.has(d.counterpartyIban.toUpperCase())) continue;
     series.push({ key: `d:${d.key}`, name: d.name, amount: -d.lastAmount, interval: d.interval, next: d.nextDate, category: d.category, source: d.standingOrder ? 'standingOrder' : 'detected' });
   }
   for (const d of incomes) series.push({ key: `i:${d.key}`, name: d.name, amount: d.lastAmount, interval: d.interval, next: d.nextDate, category: d.category || 'sonstigeEinnahmen', source: 'detected' });
-  const total = sum(state.accounts.filter((a) => a.included !== false).map(balance));
+  const total = sum(selectedAccounts(accountId).map(balance));
   return { series, balance: total };
 }
 
@@ -89,7 +90,7 @@ function BalanceChart({ points, limit }) {
         onPointerMove=${onMove} onPointerDown=${onMove} onPointerLeave=${() => setActive(null)}>
         <line class="grid" x1=${PAD.left} x2=${W - PAD.right} y1=${y(vMax)} y2=${y(vMax)} />
         <line class="grid" x1=${PAD.left} x2=${W - PAD.right} y1=${y(vMin)} y2=${y(vMin)} />
-        <text class="axis" x=${PAD.left} y=${y(vMin) + 12}>${euro(vMin)}</text>
+        ${vMax - vMin >= 1 && html`<text class="axis" x=${PAD.left} y=${y(vMin) + 12}>${euro(vMin)}</text>`}
         ${showLimit && html`
           <line class=${limit === 0 ? 'zero' : 'limit'} x1=${PAD.left} x2=${W - PAD.right} y1=${y(limit)} y2=${y(limit)} />
           <text class="axis" x=${W - PAD.right} y=${y(limit) - 4} text-anchor="end">${limit === 0 ? '0 €' : `Warngrenze ${euro(limit)}`}</text>`}
@@ -146,6 +147,7 @@ export function Forecast() {
 
   return html`
     <${Page} title="Vorschau" backTo="" backLabel="Übersicht">
+      <${AccountSwitch} />
       <${Section}><div class="row"><${Segmented} value=${period} onChange=${setPeriod} options=${PERIODS} /></div><//>
 
       ${warn && html`
@@ -200,7 +202,7 @@ export function ForecastHero({ total, accounts }) {
   return html`
     <${Section}>
       <a class="row stack hero" href="#/vorschau">
-        <span class="muted small">Kontostand heute · ${accounts} ${accounts === 1 ? 'Konto' : 'Konten'}</span>
+        <span class="muted small">Kontostand heute · ${selectedAccountId() ? state.accounts.find((a) => a.id === selectedAccountId())?.name : `${accounts} ${accounts === 1 ? 'Konto' : 'Konten'}`}</span>
         <span class="big-number">${euro(total)}</span>
         <span class="hero-forecast">
           <span>Ende ${fmtMonth(monthKey(f.to)).split(' ')[0]} voraussichtlich <b class=${f.end.balance < limit ? 'negative' : ''}>${euro(f.end.balance)}</b></span>

@@ -148,7 +148,7 @@ export const contractMatchInfo = (c) => ({
 });
 
 /** Datum der letzten regulären Zahlung (ähnlicher Betrag, nicht z. B. eine Nachzahlung), sonst Vertragsbeginn */
-function paymentBase(c) {
+export function paymentBase(c) {
   const payments = transactionsOfContract(c.id);
   const regular = payments.find((t) => c.amount > 0 && Math.abs(Math.abs(t.amount) - c.amount) / c.amount <= 0.15) || payments[0];
   return regular?.date || c.startDate || null;
@@ -175,26 +175,6 @@ export const contractAccountId = (c) => (c.accountId && accountById(c.accountId)
 export function contractAmountOn(c, date) {
   const value = c.schedule?.length ? (c.schedule.find((r) => r.date === date)?.payment ?? c.amount) : c.amount;
   return round2(category(c.category).income ? Math.abs(value || 0) : -Math.abs(value || 0));
-}
-
-/** Fällige, aber noch nicht bezahlte Termine (vor heute, höchstens 60 Tage zurück) */
-export function overduePayments(c, now = today()) {
-  if (!contractActive(c)) return [];
-  const base = paymentBase(c);
-  if (!base) return [];
-  const dates = [];
-  if (c.schedule?.length) {
-    for (const r of c.schedule) if (r.date > base && r.date < now && daysBetween(r.date, now) <= 60) dates.push(r.date);
-    return dates;
-  }
-  const iv = interval(c.interval);
-  // Ohne bisherige Zahlung zählt schon der Vertragsbeginn als Termin
-  let d = transactionsOfContract(c.id).length ? step(base, iv) : base;
-  for (let guard = 0; d < now && guard < 400; guard++, d = step(d, iv)) {
-    if (c.endDate && d > c.endDate) break;
-    if (daysBetween(d, now) <= 60) dates.push(d);
-  }
-  return dates;
 }
 
 /** Termin als bezahlt abhaken: legt einen Umsatz an, der beim späteren Import durch den echten ersetzt wird */
