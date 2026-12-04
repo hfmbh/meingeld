@@ -45,6 +45,45 @@ export function applyTheme(theme) {
 
 const IS_MOBILE = () => /iphone|ipad|android/i.test(navigator.userAgent);
 
+/** Sicherung wiederherstellen: Datei wählen (iPhone-tauglich) und nach Rückfrage einspielen */
+export function restoreBackup() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  // Kein Dateityp-Filter: iOS graut .json-Dateien je nach Speicherort sonst aus.
+  // Im Dokument einhängen: Safari meldet die Auswahl sonst nicht immer zuverlässig.
+  input.style.display = 'none';
+  document.body.appendChild(input);
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    input.remove();
+    if (file) await restoreFromFile(file);
+  });
+  input.addEventListener('cancel', () => input.remove());
+  input.click();
+}
+
+export async function restoreFromFile(file, text) {
+  try {
+    text ??= await file.text();
+    let data;
+    try { data = JSON.parse(text); } catch { data = null; }
+    if (!data || (data.app !== 'QuantumCash' && data.app !== 'MeinGeld')) {
+      toast(`„${file.name}“ ist keine QuantumCash-Sicherung.`);
+      return false;
+    }
+    const replace = state.accounts.length || state.transactions.length || state.contracts.length;
+    if (replace && !(await confirmDestructive('Sicherung wiederherstellen? Alle aktuellen Daten werden dabei ersetzt.', 'Wiederherstellen'))) return false;
+    toast('Sicherung wird eingespielt …');
+    await importBackup(text);
+    toast('Sicherung wiederhergestellt');
+    return true;
+  } catch (e) {
+    console.error(e);
+    toast(`Wiederherstellen fehlgeschlagen: ${e?.message || e}`);
+    return false;
+  }
+}
+
 /** Sicherung erstellen: in den festen Ordner (falls gewählt), sonst Teilen (Handy) bzw. Herunterladen */
 export async function createBackup() {
   try {
@@ -108,23 +147,7 @@ export function Accounts() {
     try { await createBackup(); } finally { setBusy(false); }
   };
 
-  const doImport = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'application/json,.json';
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      if (!(await confirmDestructive('Sicherung wiederherstellen? Alle aktuellen Daten werden dabei ersetzt.', 'Wiederherstellen'))) return;
-      try {
-        await importBackup(await file.text());
-        toast('Sicherung wiederhergestellt');
-      } catch (e) {
-        toast(e.message || 'Die Datei konnte nicht gelesen werden.');
-      }
-    };
-    input.click();
-  };
+  const doImport = restoreBackup;
 
   const wipe = async () => {
     if (await confirmDestructive('Wirklich alle Konten, Umsätze, Verträge, Belege, Budgets und Regeln löschen?', 'Alles löschen')) {
@@ -367,6 +390,11 @@ export function ImportSheet({ close, accountId }) {
         return;
       }
       const text = decode(bytes);
+      if (/^\s*\{/.test(text) && /"app"\s*:\s*"(QuantumCash|MeinGeld)"/.test(text.slice(0, 2000))) {
+        close();
+        await restoreFromFile(file, text);
+        return;
+      }
       try {
         setRows(parse(text));
       } catch (e) {

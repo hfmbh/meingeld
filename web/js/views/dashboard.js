@@ -5,7 +5,7 @@ import { balance, contractActive, contractMonthly, isIncluded, state, upcomingDe
 import { link, openSheet } from '../ui.js';
 import { addMonths, daysBetween, euro, fmtDate, fmtDateLong, fmtMonth, fmtRelative, monthKey, sum, today } from '../util.js';
 import { TransactionRow } from './transactions.js';
-import { AccountEditor, ImportSheet, backupDirty, createBackup } from './accounts.js';
+import { AccountEditor, ImportSheet, backupDirty, createBackup, restoreBackup } from './accounts.js';
 import { loadDemo } from '../demo.js';
 import { loanStatus } from './contracts.js';
 import { ForecastHero, UpcomingPayments } from './forecast.js';
@@ -52,6 +52,7 @@ export function Dashboard() {
           text="Lege ein Konto an und importiere deine Umsätze als CSV-Datei aus dem Online-Banking – oder trage sie selbst ein. Alle Daten bleiben auf diesem Gerät.">
           <button class="btn primary" onClick=${() => openSheet(ImportSheet, {})}>Umsätze importieren (CSV oder PDF)</button>
           <button class="btn" onClick=${() => openSheet(AccountEditor, {})}>Konto anlegen</button>
+          <button class="btn" onClick=${() => restoreBackup()}>Sicherung wiederherstellen</button>
           <button class="btn" onClick=${() => loadDemo()}>Mit Demo-Daten ausprobieren</button>
         <//>
       <//>`;
