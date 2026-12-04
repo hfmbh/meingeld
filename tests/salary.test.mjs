@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { lohnsteuer, tarif2026 } from '../web/js/logic/lohnsteuer.js';
-import { calcMonth, classifyHours, easter, overtimeLines, shiftPremiums, holidays, isShiftDay, monthDays, normalizeProfile, payday, shiftHours } from '../web/js/logic/salary.js';
+import { calcMonth, classifyHours, dayExtraLines, easter, overtimeLines, shiftPremiums, standbyLines, holidays, isShiftDay, monthDays, normalizeProfile, payday, shiftHours } from '../web/js/logic/salary.js';
 
 test('Einkommensteuertarif 2026', () => {
   assert.equal(tarif2026(12348), 0);
@@ -186,4 +186,37 @@ test('MAK: Freizeit aus dem Mehrarbeitskonto', () => {
   assert.equal(r.shifts, base.shifts - 1);
   assert.ok(!r.lines.some((l) => l.key.startsWith('zulage'))); // keine Durchschnittszulage
   assert.ok(r.brutto < base.brutto); // Schichtzuschläge entfallen, Gehalt läuft weiter
+});
+
+test('Rufbereitschaft nach Uhrzeit, Einsatz als Mehrarbeit, Wegepauschale je Woche', () => {
+  const p = normalizeProfile({ ...profile, stundenBasis: 40, ecklohn: 20, bereitschaft: { moSa: 2, saAb22: 3, so: 4, wegepauschaleWoche: 35 } });
+  const ganz = { from: '00:00', to: '24:00' };
+  const hrs = (ls) => Object.fromEntries(ls.map((l) => [l.key, l.hours]));
+  // Mittwoch mit Frühschicht 05:30–13:45: 24 − 8,25 Std. + 0,5 Std. Pause = 16,25 Std.
+  const wed = { date: '2027-02-03', weekday: 3, kind: 'schicht', planned: 'schicht', bereitschaft: ganz };
+  assert.deepEqual(hrs(standbyLines(wed, p)), { bereitMoSa: 16.25 });
+  // Samstag mit Schicht: ab 22 Uhr höherer Satz
+  const sat = { date: '2027-02-06', weekday: 6, kind: 'schicht', planned: 'schicht', bereitschaft: ganz };
+  assert.deepEqual(hrs(standbyLines(sat, p)), { bereitMoSa: 14.25, bereitSa22: 2 });
+  // freier Sonntag: bis 6 Uhr Satz „Sa ab 22 Uhr“, danach Sonntag
+  const sun = { date: '2027-02-07', weekday: 0, kind: 'frei', planned: 'frei', bereitschaft: ganz };
+  assert.deepEqual(hrs(standbyLines(sun, p)), { bereitSa22: 6, bereitSo: 18 });
+  // Einsatz 16–20 Uhr: als Mehrarbeit bezahlt, Bereitschaft fällt für diese Zeit weg
+  const einsatz = { ...wed, overtime: [{ from: '16:00', to: '20:00' }] };
+  assert.deepEqual(hrs(standbyLines(einsatz, p)), { bereitMoSa: 12.25 });
+  const ma = hrs(dayExtraLines(einsatz, p));
+  assert.equal(ma.maGrund, 4);
+  assert.equal(ma.maTag, 2); // 1. und 2. Std. 25 %
+  assert.equal(ma.maTag2, 2); // ab 3. Std. 50 %
+  // Wegepauschale für den ersten Tag der Bereitschaftswoche
+  assert.equal(standbyLines({ ...wed, bereitschaftWoche: true }, p).find((l) => l.key === 'wegepauschale').amount, 35);
+  // Stundenweise Mehrarbeit 18–22 Uhr an einem freien Tag
+  const free = hrs(dayExtraLines({ date: '2027-02-04', weekday: 4, kind: 'frei', planned: 'frei', overtime: [{ from: '18:00', to: '22:00' }] }, p));
+  assert.deepEqual([free.maGrund, free.maTag, free.maTag2], [4, 2, 2]);
+});
+
+test('Wegepauschale erscheint im Monat', () => {
+  const p = normalizeProfile({ ...profile, bereitschaft: { moSa: 2, saAb22: 3, so: 4, wegepauschaleWoche: 35 } });
+  const r = calcMonth('2027-02', p, { days: { '2027-02-03': { kind: 'schicht', bereitschaft: { from: '00:00', to: '24:00' }, bereitschaftWoche: true } } });
+  assert.equal(r.lines.find((l) => l.key === 'wegepauschale').amount, 35);
 });

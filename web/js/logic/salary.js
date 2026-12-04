@@ -278,25 +278,101 @@ export const shiftOfDay = (day, profile) => (day.kind === 'schicht' && day.from 
 export function dayExtraLines(day, profile) {
   const shift = profile.rhythm.shift;
   const lines = [];
+  const tagHours = (ls) => sum(ls.filter((l) => l.key === 'maTag' || l.key === 'maTag2').map((l) => l.hours));
+  let already = 0; // Mehrarbeitsstunden des Tages (für 25 % auf die ersten 2 Std.)
   if (day.kind === 'mehrarbeit') {
-    lines.push(...overtimeLines(day.date, day.from || shift.start, day.to || shift.end, day.pauseMin ?? shift.pauseMin, profile));
+    const ls = overtimeLines(day.date, day.from || shift.start, day.to || shift.end, day.pauseMin ?? shift.pauseMin, profile);
+    lines.push(...ls);
+    already += tagHours(ls);
   }
-  if (day.kind === 'schicht' && day.extraHours > 0) {
-    const own = shiftOfDay(day, profile);
-    lines.push(...overtimeLines(day.date, own.end, endPlus(own.end, day.extraHours), 0, profile));
+  if (!['urlaub', 'krank', 'krankOhneAu'].includes(day.kind)) {
+    for (const b of overtimeBlocks(day, profile)) {
+      const ls = overtimeLines(day.date, b.from, b.to, b.pauseMin || 0, profile, already);
+      lines.push(...ls);
+      already += tagHours(ls);
+    }
   }
-  if (day.bereitschaft > 0) {
-    const b = profile.bereitschaft || {};
-    const sunday = day.holiday || day.weekday === 0;
-    const rate = sunday ? b.so : b.moSa;
-    if (rate > 0) lines.push({ key: sunday ? 'bereitSo' : 'bereitMoSa', name: sunday ? 'Bereitschaft So/Feiertag' : 'Bereitschaft Mo–Sa', hours: day.bereitschaft, rate, amount: round2(day.bereitschaft * rate), stfrei: 0, svfrei: 0 });
-  }
+  lines.push(...standbyLines(day, profile));
   if (day.planned === 'schicht' && ['urlaub', 'krank', 'krankOhneAu'].includes(day.kind)) {
     const hours = shiftHours(shift).total;
     const urlaub = day.kind === 'urlaub';
     const rate = urlaub ? (profile.urlaubProStd || profile.abwesenheitProStd) : (profile.krankProStd || profile.abwesenheitProStd);
     if (rate > 0) lines.push({ key: urlaub ? 'zulageUrlaub' : 'zulageKrank', name: urlaub ? 'Zulage Urlaub (Durchschnitt)' : 'Zulage Krankheit (Durchschnitt)', hours, rate, amount: round2(hours * rate), stfrei: 0, svfrei: 0 });
   }
+  return lines;
+}
+
+/** Stundenweise Mehrarbeit eines Tages: Zeiträume [{from, to, pauseMin}], früher „extraHours“ nach Schichtende */
+export function overtimeBlocks(day, profile) {
+  const blocks = [...(day.overtime || [])];
+  if (day.extraHours > 0 && day.kind === 'schicht') {
+    const own = shiftOfDay(day, profile);
+    blocks.push({ from: own.end, to: endPlus(own.end, day.extraHours), pauseMin: 0 });
+  }
+  return blocks.filter((b) => b.from && b.to && b.from !== b.to).sort((a, b) => (a.from < b.from ? -1 : 1));
+}
+
+/** Minutenbereich [start, end) eines Zeitraums; Ende 00:00/24:00 bzw. vor dem Beginn = über Mitternacht */
+const range = (from, to) => {
+  const a = minutes(from);
+  let b = to === '24:00' ? 1440 : minutes(to);
+  if (b <= a) b += 1440;
+  return [a, b];
+};
+
+/**
+ * Rufbereitschaft eines Tages: ganzer Tag (bereitschaft: { from: '00:00', to: '24:00' }) oder ein Zeitraum.
+ * Nicht vergütet wird die Zeit, in der gearbeitet wird (Schicht, Mehrarbeit, Einsatz – der Einsatz wird als Mehrarbeit bezahlt).
+ * Sätze: Mo–Sa, Samstag ab 22 Uhr bis Sonntag 6 Uhr, Sonn- und Feiertage. Dazu je Bereitschaftswoche die Wegepauschale.
+ */
+export function standbyLines(day, profile) {
+  const b = profile.bereitschaft || {};
+  const lines = [];
+  if (day.bereitschaftWoche && b.wegepauschaleWoche > 0) {
+    lines.push({ key: 'wegepauschale', name: 'Wegepauschale Bereitschaftswoche', hours: 0, rate: b.wegepauschaleWoche, amount: round2(b.wegepauschaleWoche), stfrei: 0, svfrei: 0 });
+  }
+  const bs = day.bereitschaft;
+  if (!bs) return lines;
+  // alte Einträge: nur Stunden
+  if (typeof bs === 'number') {
+    const sunday = day.holiday || day.weekday === 0;
+    const rate = sunday ? b.so : b.moSa;
+    if (bs > 0 && rate > 0) lines.push({ key: sunday ? 'bereitSo' : 'bereitMoSa', name: sunday ? 'Bereitschaft So/Feiertag' : 'Bereitschaft Mo–Sa', hours: bs, rate, amount: round2(bs * rate), stfrei: 0, svfrei: 0 });
+    return lines;
+  }
+  // Arbeitszeiten des Tages (Minuten ab 0 Uhr dieses Tages)
+  const busy = [];
+  let pause = 0;
+  if (day.kind === 'schicht') { const sh = shiftOfDay(day, profile); busy.push(range(sh.start, sh.end)); pause += sh.pauseMin || 0; }
+  if (day.kind === 'mehrarbeit') { busy.push(range(day.from || profile.rhythm.shift.start, day.to || profile.rhythm.shift.end)); pause += day.pauseMin ?? profile.rhythm.shift.pauseMin ?? 0; }
+  for (const o of overtimeBlocks(day, profile)) busy.push(range(o.from, o.to));
+  const [s0, e0] = range(bs.from || '00:00', bs.to || '24:00');
+  const counts = { moSa: 0, sa22: 0, so: 0 };
+  const holCache = {};
+  const classOf = (t) => {
+    const iso = addDays(day.date, Math.floor(t / 1440));
+    const y = Number(iso.slice(0, 4));
+    const hol = (holCache[y] ||= holidays(y, profile.state || 'NW'));
+    const mod = t % 1440;
+    const wd = weekday(iso);
+    if ((hol[iso] || wd === 0) && mod >= 360) return 'so';
+    if (wd === 0 || (wd === 6 && mod >= 1320)) return 'sa22';
+    if (hol[iso]) return 'so';
+    return 'moSa';
+  };
+  for (let t = s0; t < e0; t++) {
+    if (busy.some(([a, z]) => t >= a && t < z)) continue;
+    counts[classOf(t)]++;
+  }
+  // Pausen während der Schicht gelten als Bereitschaft (wie in der Abrechnung)
+  if (pause && busy.length && bs.from === '00:00' && (bs.to || '24:00') === '24:00') counts[classOf(busy[0][0])] += pause;
+  const add = (key, name, mins, rate) => {
+    const hours = round2(mins / 60);
+    if (hours > 0 && rate > 0) lines.push({ key, name, hours, rate, amount: round2(hours * rate), stfrei: 0, svfrei: 0 });
+  };
+  add('bereitMoSa', 'Bereitschaft Mo–Sa', counts.moSa, b.moSa);
+  add('bereitSa22', 'Bereitschaft Sa ab 22 Uhr', counts.sa22, b.saAb22 || b.moSa);
+  add('bereitSo', 'Bereitschaft So/Feiertag', counts.so, b.so);
   return lines;
 }
 
@@ -311,7 +387,7 @@ function group(lines) {
   }
   // Betrag wie in der Abrechnung: Stunden × Satz (nicht die Summe einzeln gerundeter Tage)
   return [...map.values()].map((g) => {
-    const amount = round2(g.hours * g.rate);
+    const amount = g.hours > 0 ? round2(g.hours * g.rate) : round2(g.amount); // Pauschalen ohne Stunden
     return { ...g, hours: round2(g.hours), amount, stfrei: round2(Math.min(amount, g.stfrei)), svfrei: round2(Math.min(amount, g.svfrei)) };
   });
 }
@@ -360,7 +436,7 @@ export function calcMonth(key, profile, month = {}) {
   const makDays = days.filter((d) => d.planned === 'schicht' && d.kind === 'mak');
   const makHours = round2(makDays.length * shiftHours(profile.rhythm.shift).total);
   const hasOvertime = dayLines.some((l) => l.key.startsWith('ma'));
-  const hasStandby = dayLines.some((l) => l.key.startsWith('bereit'));
+  const hasStandby = dayLines.some((l) => l.key.startsWith('bereit') || l.key === 'wegepauschale');
 
   // Weitere regelmäßige Beträge (z. B. Mehrarbeit, Bereitschaft); pro Monat änderbar
   const replacedExtras = [];
@@ -457,7 +533,7 @@ export const DEFAULT_PROFILE = {
   abwesenheitProStd: 0,
   urlaubProStd: 0,
   krankProStd: 0,
-  bereitschaft: { moSa: 0, so: 0 },
+  bereitschaft: { moSa: 0, saAb22: 0, so: 0, wegepauschaleWoche: 0 },
   extras: [],
   oneTime: [],
   sonstigeBisher: 0,
