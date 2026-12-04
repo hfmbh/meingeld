@@ -77,3 +77,20 @@ test('Daueraufträge: schon ab zwei Ausführungen, auch als Umbuchung', () => {
   assert.equal(found[0].nextDate, '2027-02-01');
   assert.equal(found[0].counterpartyIban, 'DE02120300000000202051');
 });
+
+import { budgetItems, forecast as fc2 } from '../web/js/logic/forecast.js';
+
+test('budget: Rest des Monats ist bis Monatsende abgezogen', () => {
+  const extra = budgetItems({ remaining: 500, limit: 600, now: '2026-03-15', to: '2026-03-31' });
+  const f = fc2({ balance: 1000, series: [], now: '2026-03-15', to: '2026-03-31', extra });
+  assert.equal(f.end.balance, 500);
+  assert.equal(f.points[0].balance, 1000); // heute noch nichts abgezogen
+  assert.equal(f.budgets, -500);
+});
+
+test('budget: Folgemonat mit vollem Limit, letzter Tag des Monats', () => {
+  const extra = budgetItems({ remaining: 200, limit: 600, now: '2026-03-31', to: '2026-04-30' });
+  const f = fc2({ balance: 1000, series: [], now: '2026-03-31', to: '2026-04-30', extra });
+  assert.equal(f.points[0].balance, 800);
+  assert.equal(f.end.balance, 200);
+});

@@ -16,6 +16,7 @@ import {
 import { chooseAction, link, toast } from '../ui.js';
 import { bankLinkedAccountIds } from '../bank.js';
 import { addDays, addMonths, daysBetween, euro, fmtDate, fmtMonth, monthKey, startOfMonth, sum, today } from '../util.js';
+import { budgetInput } from './forecast.js';
 import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 
 const monthEnd = (key) => addDays(startOfMonth(addMonths(`${key}-01`, 1)), -1);
@@ -208,8 +209,14 @@ export function PaymentPlan() {
   const checkedSum = sum(state.transactions.filter((t) => t.planned && ids.has(t.accountId)).map((t) => t.amount));
   // Erwarteter Stand am Monatsende: heutiger Stand + alle noch offenen Zahlungen bis dahin
   let expected = null;
+  let budgetCut = 0;
   if (month >= current) {
-    expected = nowBalance;
+    // Budgets gelten als voll ausgeschöpft: Rest dieses Monats, danach je Monat das volle Limit
+    const b = budgetInput(today(), accountId);
+    const idx = (k) => Number(k.slice(0, 4)) * 12 + Number(k.slice(5, 7));
+    const later = idx(month) - idx(current);
+    budgetCut = b.remaining + b.limit * later;
+    expected = nowBalance - budgetCut;
     for (let m = current; m <= month; m = monthKey(addMonths(`${m}-01`, 1))) {
       const list = m === month ? items : monthPlan(m, accountId);
       expected += sum(list.filter((i) => i.status === 'open' || i.status === 'overdue').map((i) => i.amount));
@@ -225,7 +232,8 @@ export function PaymentPlan() {
           <button type="button" class="link" aria-label="Nächster Monat" disabled=${month >= max} onClick=${() => setMonth(monthKey(addMonths(`${month}-01`, 1)))}>›</button>
         </div>
         <div class="row tiles">
-          ${expected !== null && html`<div class="tile"><span class="muted small">Erwartet am ${fmtDate(monthEnd(month)).slice(0, 6)}</span><b class=${expected < 0 ? 'negative' : ''}>${euro(expected)}</b></div>`}
+          ${expected !== null && html`<div class="tile"><span class="muted small">Erwartet am ${fmtDate(monthEnd(month)).slice(0, 6)}</span><b class=${expected < 0 ? 'negative' : ''}>${euro(expected)}</b>
+            ${budgetCut > 0 && html`<a class="muted small" href="#/budgets">inkl. Budgets −${euro(budgetCut)}</a>`}</div>`}
           <div class="tile"><span class="muted small">Aktuell inkl. abgehakt</span><b class=${nowBalance < 0 ? 'negative' : ''}>${euro(nowBalance)}</b>
             ${checkedSum !== 0 && html`<span class="muted small">laut Bank ${euro(nowBalance - checkedSum)}</span>`}</div>
         </div>

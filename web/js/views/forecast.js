@@ -4,7 +4,7 @@ import { html, useState } from '../lib.js';
 import { AmountInput, CategoryIcon, Labeled, Page, Row, Section, Segmented } from '../components.js';
 import { category, interval } from '../logic/categories.js';
 import { detect } from '../logic/detector.js';
-import { detectIncome, forecast, occurrences } from '../logic/forecast.js';
+import { budgetItems, detectIncome, forecast, occurrences } from '../logic/forecast.js';
 import { balance, contractActive, isIncluded, nextPayment, setSetting, setting, state } from '../store.js';
 import { link } from '../ui.js';
 import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
@@ -40,9 +40,34 @@ export function forecastInput(now = today(), accountId = selectedAccountId()) {
   return { series, balance: total };
 }
 
+/**
+ * Budgets der Auswahl: Budgets mit Konto zählen nur bei diesem Konto (und bei „Alle“),
+ * Budgets ohne Konto nur bei „Alle“. `remaining` = was diesen Monat noch übrig ist.
+ */
+export function budgetsInSelection(accountId = selectedAccountId()) {
+  if (accountId) return state.budgets.filter((b) => b.accountId === accountId);
+  return state.budgets.filter((b) => !b.accountId || selectedAccounts(null).some((a) => a.id === b.accountId));
+}
+
+export function budgetInput(now = today(), accountId = selectedAccountId()) {
+  const list = budgetsInSelection(accountId);
+  const month = monthKey(now);
+  const rows = list.map((b) => ({ ...b, spent: budgetSpent(b, month), left: 0 }));
+  for (const r of rows) r.left = Math.max(0, r.limit - r.spent);
+  return { list: rows, remaining: sum(rows.map((r) => r.left)), limit: sum(rows.map((r) => r.limit)) };
+}
+
+/** Ausgaben eines Budgets in einem Monat (YYYY-MM) */
+export function budgetSpent(b, month) {
+  return -sum(state.transactions.filter((t) => isIncluded(t) && t.category === b.category && t.amount < 0 && t.date.startsWith(month)
+    && (b.accountId ? t.accountId === b.accountId : inSelection(t, null))).map((t) => t.amount));
+}
+
 export function computeForecast(to, now = today()) {
   const input = forecastInput(now);
-  return { ...forecast({ balance: input.balance, series: input.series, now, to }), input, now, to };
+  const budget = budgetInput(now);
+  const extra = budgetItems({ remaining: budget.remaining, limit: budget.limit, now, to });
+  return { ...forecast({ balance: input.balance, series: input.series, now, to, extra }), input, budget, now, to };
 }
 
 // ---------- Diagramm ----------
@@ -160,10 +185,13 @@ export function Forecast() {
         <${BalanceChart} points=${f.points} limit=${limit} />
       <//>
 
-      <${Section} footer="Berücksichtigt nur wiederkehrende Zahlungen: Verträge, Daueraufträge und regelmäßige Lastschriften und Eingänge. Einkäufe und andere einmalige Ausgaben kommen noch dazu.">
+      <${Section} footer=${f.budget.list.length
+        ? 'Berücksichtigt wiederkehrende Zahlungen (Verträge, Daueraufträge, regelmäßige Lastschriften und Eingänge) und deine Budgets: Was diesen Monat noch übrig ist, gilt bis Monatsende als ausgegeben, danach jeden Monat das volle Limit.'
+        : 'Berücksichtigt nur wiederkehrende Zahlungen: Verträge, Daueraufträge und regelmäßige Lastschriften und Eingänge. Einkäufe und andere einmalige Ausgaben kommen noch dazu – lege Budgets an, damit sie eingerechnet werden.'}>
         <${Labeled} label="Kontostand heute" value=${euro(f.input.balance)} />
         <${Labeled} label="Regelmäßige Einnahmen" value=${html`<span class="positive">${euro(f.income)}</span>`} />
         <${Labeled} label="Wiederkehrende Ausgaben" value=${euro(f.fixed)} />
+        ${f.budgets !== 0 && html`<${Labeled} label=${html`<a href="#/budgets" class="link-text">Budgets</a> <span class="muted small">(${euro(f.budget.remaining)} diesen Monat noch frei)</span>`} value=${euro(f.budgets)} />`}
         <${Labeled} label=${html`<b>Erwartet am ${fmtDate(f.to)}</b>`} value=${html`<b class=${f.end.balance < limit ? 'negative' : ''}>${euro(f.end.balance)}</b>`} />
         <${Labeled} label="Tiefster Stand" value=${html`<span class=${warn ? 'negative' : ''}>${euro(f.min.balance)}</span> <span class="muted small">am ${fmtDate(f.min.date)}</span>`} />
         ${f.nextIncome && f.freeUntilIncome !== null && html`

@@ -3,7 +3,7 @@
 
 import { interval } from './categories.js';
 import { detect, step } from './detector.js';
-import { addDays, daysBetween, round2, sum } from '../util.js';
+import { addDays, addMonths, daysBetween, round2, startOfMonth, sum } from '../util.js';
 
 /**
  * Wiederkehrende Einnahmen erkennen (z. B. Gehalt) – gleiche Erkennung wie bei Ausgaben,
@@ -58,10 +58,37 @@ export function project({ balance, items, now, to, daily = 0 }) {
   return { points, end: points[points.length - 1], min };
 }
 
-/** Komplette Vorschau für einen Zeitraum */
-export function forecast({ balance, series, now, to, daily = 0 }) {
+const monthEnd = (iso) => addDays(startOfMonth(addMonths(startOfMonth(iso), 1)), -1);
+
+/**
+ * Budgets als voll ausgeschöpft annehmen: Was im laufenden Monat noch übrig ist (`remaining`),
+ * wird gleichmäßig auf die restlichen Tage bis Monatsende verteilt; ab dem nächsten Monat
+ * gilt jeweils das ganze Limit (`limit`), verteilt auf alle Tage des Monats.
+ * Ergebnis: Tagesbeträge [{ date, amount }] (negativ), Summe bis Monatsende = Rest.
+ */
+export function budgetItems({ remaining = 0, limit = 0, now, to }) {
+  const out = [];
+  const first = monthEnd(now);
+  if (remaining > 0) {
+    const days = daysBetween(now, first);
+    if (days <= 0) out.push({ date: now, amount: -remaining });
+    else for (let d = addDays(now, 1); d <= first && d <= to; d = addDays(d, 1)) out.push({ date: d, amount: -remaining / days });
+  }
+  if (limit > 0) {
+    for (let start = addDays(first, 1), guard = 0; start <= to && guard < 30; start = addDays(monthEnd(start), 1), guard++) {
+      const end = monthEnd(start);
+      const days = daysBetween(start, end) + 1;
+      for (let d = start; d <= end && d <= to; d = addDays(d, 1)) out.push({ date: d, amount: -limit / days });
+    }
+  }
+  return out;
+}
+
+/** Komplette Vorschau für einen Zeitraum. `extra` = weitere Abzüge pro Tag (z. B. Budgets), nicht in der Liste */
+export function forecast({ balance, series, now, to, daily = 0, extra = [] }) {
   const items = occurrences(series, now, to);
-  const { points, end, min } = project({ balance, items, now, to, daily });
+  const { points, end, min } = project({ balance, items: [...items, ...extra], now, to, daily });
+  const budgets = round2(sum(extra.filter((o) => o.date <= to).map((o) => o.amount)));
   const days = Math.max(0, daysBetween(now, to));
   const income = round2(sum(items.filter((o) => o.amount > 0).map((o) => o.amount)));
   const fixed = round2(sum(items.filter((o) => o.amount < 0).map((o) => o.amount)));
@@ -73,8 +100,8 @@ export function forecast({ balance, series, now, to, daily = 0 }) {
   if (nextIncome) {
     const before = addDays(nextIncome.date, -1);
     const until = before < now ? now : before;
-    const due = occurrences(series, now, until);
+    const due = [...occurrences(series, now, until), ...extra.filter((o) => o.date <= until)];
     freeUntilIncome = round2(balance + sum(due.map((o) => o.amount)) - daily * Math.max(0, daysBetween(now, until)));
   }
-  return { items, points, end, min, income, fixed, variable, nextIncome, freeUntilIncome };
+  return { items, points, end, min, income, fixed, variable, budgets, nextIncome, freeUntilIncome };
 }
