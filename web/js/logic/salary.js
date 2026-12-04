@@ -510,7 +510,7 @@ export function calcMonth(key, profile, month = {}) {
 export const DEFAULT_PROFILE = {
   employer: '',
   state: 'NW',
-  rhythm: { start: '2026-12-09', work: 6, off: 4, shift: { start: '05:30', end: '13:45', pauseMin: 30 } },
+  rhythm: { start: '2026-12-10', work: 6, off: 4, shift: { start: '05:30', end: '13:45', pauseMin: 30 } },
   // Vorlagen für Mehrarbeit
   shiftTypes: [
     { name: 'Tag', start: '05:30', end: '13:45', pauseMin: 30 },
