@@ -14,6 +14,17 @@
       document.documentElement.setAttribute('data-theme', theme);
       var dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
       document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#090a10' : '#f4f5fa');
+      // eigene Farben (Einstellungen → Darstellung)
+      try {
+        var c = JSON.parse(localStorage.getItem('mg-colors') || '{}');
+        var root = document.documentElement;
+        if (c.preset && c.preset !== 'standard' && c.a1 && c.a2) {
+          root.style.setProperty('--user-a1', c.a1);
+          root.style.setProperty('--user-a2', c.a2);
+          root.setAttribute('data-colors', '');
+        }
+        if (c.bg && c.bg !== 'standard') root.setAttribute('data-bg', c.bg);
+      } catch (e) {}
     })();
   </script>
   <meta name="apple-mobile-web-app-capable" content="yes" />

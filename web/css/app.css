@@ -65,6 +65,47 @@
   }
 }
 
+/* Eigene Farben (Einstellungen → Darstellung): Akzente aus --user-a1/--user-a2, Schrift-Akzent lesbar je Modus */
+:root[data-colors][data-theme] {
+  --accent-1: var(--user-a1);
+  --accent-2: var(--user-a2);
+  --tint: color-mix(in srgb, var(--user-a1) 82%, black);
+}
+:root[data-colors][data-theme="dark"] { --tint: color-mix(in srgb, var(--user-a1) 70%, white); }
+@media (prefers-color-scheme: dark) {
+  :root[data-colors][data-theme="auto"] { --tint: color-mix(in srgb, var(--user-a1) 70%, white); }
+}
+
+/* Hintergrund: Schwarz (nur dunkel, ideal für OLED) und getönt (leicht in der Akzentfarbe) */
+:root[data-bg="schwarz"][data-theme="dark"] { --bg: #000; --sheet-bg: #000; --card: #0e0f14; --tabbar: rgba(10, 10, 14, 0.82); }
+@media (prefers-color-scheme: dark) {
+  :root[data-bg="schwarz"][data-theme="auto"] { --bg: #000; --sheet-bg: #000; --card: #0e0f14; --tabbar: rgba(10, 10, 14, 0.82); }
+}
+:root[data-bg="getoent"][data-theme] {
+  --bg: color-mix(in srgb, var(--accent-1) 7%, #f4f5fa);
+  --sheet-bg: color-mix(in srgb, var(--accent-1) 7%, #f4f5fa);
+  --card: color-mix(in srgb, var(--accent-1) 2%, #ffffff);
+}
+:root[data-bg="getoent"][data-theme="dark"] {
+  --bg: color-mix(in srgb, var(--accent-1) 9%, #090a10);
+  --sheet-bg: color-mix(in srgb, var(--accent-1) 9%, #090a10);
+  --card: color-mix(in srgb, var(--accent-1) 9%, #14161f);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-bg="getoent"][data-theme="auto"] {
+    --bg: color-mix(in srgb, var(--accent-1) 9%, #090a10);
+    --sheet-bg: color-mix(in srgb, var(--accent-1) 9%, #090a10);
+    --card: color-mix(in srgb, var(--accent-1) 9%, #14161f);
+  }
+}
+
+.color-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: 100%; }
+.color-preset { display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0; padding: 4px 0; font-size: 12px; color: var(--muted); cursor: pointer; }
+.color-preset .swatch { width: 40px; height: 40px; border-radius: 50%; border: 2px solid transparent; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1); }
+.color-preset.active { color: var(--text); font-weight: 600; }
+.color-preset.active .swatch { outline: 2px solid var(--text); outline-offset: 2px; }
+.row.field input[type="color"] { width: 44px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; }
+
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
 html, body {
