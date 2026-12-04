@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { lohnsteuer, tarif2026 } from '../web/js/logic/lohnsteuer.js';
-import { calcMonth, classifyHours, easter, holidays, isShiftDay, monthDays, normalizeProfile, payday, shiftHours } from '../web/js/logic/salary.js';
+import { calcMonth, classifyHours, easter, shiftPremiums, holidays, isShiftDay, monthDays, normalizeProfile, payday, shiftHours } from '../web/js/logic/salary.js';
 
 test('Einkommensteuertarif 2026', () => {
   assert.equal(tarif2026(12348), 0);
@@ -47,7 +47,8 @@ const profile = normalizeProfile({
   employer: 'Beispiel GmbH',
   fixed: [{ name: 'Grundgehalt', amount: 4000 }],
   stundenBasis: 30, steuerGrundlohn: 30,
-  zuschlaege: { nachtProStd: 3, samstagProStd: 2, samstagNachtPct: 50, sonntagPct: 70, feiertagPct: 100 },
+  ecklohn: 15,
+  zuschlaege: { samstagNachtPct: 50, sonntagPct: 70, feiertagPct: 100 },
   abwesenheitProStd: 8,
   oneTime: [{ name: 'Sonderzahlung', amount: 3000, month: 11 }],
   steuer: { stkl: 1, zkf: 0 },
@@ -122,4 +123,29 @@ test('Auszahlungstag: letzter Bankarbeitstag', () => {
   assert.equal(payday('2027-01', profile), '2027-01-29'); // 31.1. ist Sonntag
   assert.equal(payday('2026-12', profile), '2026-12-30'); // 31.12. kein Bankarbeitstag
   assert.equal(payday('2027-03', { ...profile, payday: 15 }), '2027-03-15');
+});
+
+test('Zuschläge nach Tarifkarte Stahl NRW (D vom Durchschnittslohn, E vom Ecklohn)', () => {
+  const p = normalizeProfile({ ...profile, stundenBasis: 40, ecklohn: 20 });
+  const frueh = { start: '05:30', end: '13:45', pauseMin: 30 };
+  const lines = (date, shift = frueh) => {
+    const out = {};
+    for (const l of shiftPremiums({ date }, p, shift)) out[l.key] = [round((out[l.key]?.[0] || 0) + l.hours), l.rate];
+    return out;
+  };
+  // Mittwoch, Frühschicht: nur Nacht 05:30–06:00 mit 20 % E
+  assert.deepEqual(lines('2027-02-03'), { nacht: [0.5, 4] });
+  // Samstag, Frühschicht: 15 % E tagsüber, Nacht 50 % D + 20 % E
+  assert.deepEqual(lines('2027-02-06'), { samstagNacht: [0.5, 20], nacht: [0.5, 4], samstag: [7.25, 3] });
+  // Sonntag, Frühschicht: nur 70 % D
+  assert.deepEqual(lines('2027-02-07'), { sonntag: [7.75, 28] });
+  // Spätschicht Mittwoch 14–22 Uhr: 12,5 % E
+  assert.deepEqual(lines('2027-02-03', { start: '14:00', end: '22:00', pauseMin: 30 }), { spaet: [7.5, 2.5] });
+  // Samstag-Spätschicht: 25 % E
+  assert.deepEqual(lines('2027-02-06', { start: '14:00', end: '22:00', pauseMin: 30 }), { samstagSpaet: [7.5, 5] });
+  // Nachtschicht Sonntag 22 Uhr bis Montag 6 Uhr: Sonntag 70 % D + 20 % E für die Sonntagsstunden, Montag nur 20 % E
+  const n = shiftPremiums({ date: '2027-02-07' }, p, { start: '22:00', end: '06:00', pauseMin: 0 });
+  assert.deepEqual(n.map((l) => [l.key, l.hours]), [['sonntag', 2], ['nacht', 2], ['nacht', 6]]);
+  // 1. Mai: 150 % D
+  assert.deepEqual(lines('2027-05-01'), { feiertagHoch: [7.75, 60] });
 });

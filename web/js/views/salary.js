@@ -4,7 +4,7 @@
 
 import { html, useState } from '../lib.js';
 import { AmountInput, Labeled, Page, Row, Section, Segmented, Select, Sheet, TextInput, Toggle } from '../components.js';
-import { DAY_KINDS, DEFAULT_PROFILE, calcMonth, classifyHours, dayExtraLines, normalizeProfile, profileComplete, shiftPremiums } from '../logic/salary.js';
+import { DAY_KINDS, DEFAULT_PROFILE, calcMonth, classifyHours, dayExtraLines, normalizeProfile, profileComplete, shiftOfDay, shiftPremiums } from '../logic/salary.js';
 import { contractById, saveContract, setSetting, setting, state } from '../store.js';
 import { chooseAction, link, openSheet, toast } from '../ui.js';
 import { addMonths, euro, fmtDate, fmtMonth, monthKey, round2, sum, today } from '../util.js';
@@ -80,7 +80,7 @@ function DaySheet({ close, day, profile }) {
     ? ['schicht', 'urlaub', 'krank', 'krankOhneAu', 'frei']
     : ['frei', 'mehrarbeit'];
   const preview = { ...day, ...e };
-  const lines = [...(e.kind === 'schicht' ? shiftPremiums(preview, profile) : []), ...dayExtraLines(preview, profile)];
+  const lines = [...(e.kind === 'schicht' ? shiftPremiums(preview, profile, shiftOfDay(preview, profile)) : []), ...dayExtraLines(preview, profile)];
   const total = round2(sum(lines.map((l) => l.amount)));
   const maHours = e.kind === 'mehrarbeit' ? classifyHours(day.date, e.from, e.to, e.pauseMin, profile.state).total : 0;
 
@@ -88,6 +88,7 @@ function DaySheet({ close, day, profile }) {
     const entry = { kind: e.kind };
     if (e.kind === 'mehrarbeit') Object.assign(entry, { from: e.from, to: e.to, pauseMin: Number(e.pauseMin) || 0 });
     if (e.kind === 'schicht' && e.extraHours > 0) entry.extraHours = e.extraHours;
+    if (e.kind === 'schicht' && (e.from !== shift.start || e.to !== shift.end)) Object.assign(entry, { from: e.from, to: e.to, pauseMin: Number(e.pauseMin) || 0 });
     if (e.bereitschaft > 0 && !['urlaub', 'krank', 'krankOhneAu'].includes(e.kind)) entry.bereitschaft = e.bereitschaft;
     const plain = Object.keys(entry).length === 1 && entry.kind === day.planned;
     close(plain ? null : entry);
@@ -109,7 +110,12 @@ function DaySheet({ close, day, profile }) {
           <${AmountInput} label="Pause (Minuten)" value=${e.pauseMin} onChange=${(v) => set({ pauseMin: v ?? 0 })} />
         <//>`}
       ${e.kind === 'schicht' && html`
-        <${Section} footer=${`Länger geblieben? Stunden nach ${shift.end} Uhr zählen als Mehrarbeit: die ersten ${profile.mehrarbeitStufeStd ?? 2} Std. mit ${profile.mehrarbeitPct ?? 25} %, danach ${profile.mehrarbeitFreiPct ?? 50} %.`}>
+        <${Section} header="Schicht" footer="Schicht getauscht? Dann hier Spät oder Nacht wählen.">
+          <div class="row"><${Segmented} value=${types.find((t) => t.start === e.from && t.end === e.to)?.name}
+            onChange=${(name) => { const t = types.find((x) => x.name === name); set({ from: t.start, to: t.end, pauseMin: t.pauseMin ?? 30 }); }}
+            options=${types.map((t) => ({ value: t.name, label: t.name }))} /></div>
+        <//>
+        <${Section} footer=${`Länger geblieben? Stunden nach ${e.to} Uhr zählen als Mehrarbeit: die ersten ${profile.mehrarbeitStufeStd ?? 2} Std. mit ${profile.mehrarbeitPct ?? 25} %, danach ${profile.mehrarbeitFreiPct ?? 50} %.`}>
           <${AmountInput} label="Mehrarbeit nach Schichtende (Std.)" value=${e.extraHours} onChange=${(v) => set({ extraHours: v ?? 0 })} />
         <//>`}
       ${!['urlaub', 'krank', 'krankOhneAu'].includes(e.kind) && html`
@@ -329,12 +335,15 @@ function SalaryProfileEditor({ close, profile }) {
 
       <${LinesEditor} title="Feste Bezüge pro Monat" lines=${p.fixed} onChange=${(fixed) => set({ fixed })} footer="z. B. Tarifgehalt, Leistungszulage, Erschwerniszulage, VL-Zuschuss" />
 
-      <${Section} header="Zuschläge" footer="Stundenbasis: Grundstundenlohn für die Prozent-Zuschläge. Steuerlicher Grundlohn: für den steuerfreien Anteil nach § 3b EStG (steht auf der Abrechnung).">
-        <${AmountInput} label="Stundenbasis Zuschläge" value=${p.stundenBasis} onChange=${(v) => set({ stundenBasis: num(v) })} />
+      <${Section} header="Zuschläge (Tarifkarte Stahl NRW)" footer="D = vom Durchschnittslohn (MTV § 7.2 auf der Abrechnung), E = vom Ecklohn der Tariflohngruppe 6. Steuerlicher Grundlohn: für den steuerfreien Anteil nach § 3b EStG.">
+        <${AmountInput} label="Durchschnittslohn D €/Std." value=${p.stundenBasis} onChange=${(v) => set({ stundenBasis: num(v) })} />
+        <${AmountInput} label="Ecklohn E €/Std." value=${p.ecklohn} onChange=${(v) => set({ ecklohn: num(v) })} />
         <${AmountInput} label="Steuerlicher Grundlohn/Std." value=${p.steuerGrundlohn} onChange=${(v) => set({ steuerGrundlohn: num(v) })} />
-        <${AmountInput} label="Nachtzuschlag €/Std." value=${p.zuschlaege.nachtProStd} onChange=${(v) => sub('zuschlaege', { nachtProStd: num(v) })} />
-        <${AmountInput} label="Samstagszuschlag €/Std." value=${p.zuschlaege.samstagProStd} onChange=${(v) => sub('zuschlaege', { samstagProStd: num(v) })} />
-        <${AmountInput} label="Samstag-Nacht %" value=${p.zuschlaege.samstagNachtPct} onChange=${(v) => sub('zuschlaege', { samstagNachtPct: num(v) })} />
+        <${AmountInput} label="Spätschicht % (E)" value=${p.zuschlaege.eSpaetPct} onChange=${(v) => sub('zuschlaege', { eSpaetPct: num(v) })} />
+        <${AmountInput} label="Nacht 22–6 Uhr % (E)" value=${p.zuschlaege.eNachtPct} onChange=${(v) => sub('zuschlaege', { eNachtPct: num(v) })} />
+        <${AmountInput} label="Samstag früh % (E)" value=${p.zuschlaege.eSaFruehPct} onChange=${(v) => sub('zuschlaege', { eSaFruehPct: num(v) })} />
+        <${AmountInput} label="Samstag spät % (E)" value=${p.zuschlaege.eSaSpaetPct} onChange=${(v) => sub('zuschlaege', { eSaSpaetPct: num(v) })} />
+        <${AmountInput} label="Samstag Nacht % (D)" value=${p.zuschlaege.samstagNachtPct} onChange=${(v) => sub('zuschlaege', { samstagNachtPct: num(v) })} />
         <${AmountInput} label="Sonntag %" value=${p.zuschlaege.sonntagPct} onChange=${(v) => sub('zuschlaege', { sonntagPct: num(v) })} />
         <${AmountInput} label="Feiertag %" value=${p.zuschlaege.feiertagPct} onChange=${(v) => sub('zuschlaege', { feiertagPct: num(v) })} />
         <${AmountInput} label="Neujahr, 1. Mai, Ostern, Pfingsten, 25.12. %" value=${p.zuschlaege.feiertagHochPct} onChange=${(v) => sub('zuschlaege', { feiertagHochPct: num(v) })} />

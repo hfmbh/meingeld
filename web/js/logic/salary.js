@@ -113,36 +113,91 @@ export function monthDays(key, profile, overrides = {}) {
   return out;
 }
 
-/** Zuschläge einer gearbeiteten Schicht (Beträge, steuerfreier und beitragsfreier Teil nach § 3b EStG / SvEV) */
-export function shiftPremiums(day, profile) {
-  const z = profile.zuschlaege;
-  const basis = profile.stundenBasis;
-  const g = Math.min(profile.steuerGrundlohn || basis, 50);
+/**
+ * Stunden eines Zeitraums nach Tagesart und Zeitband – Grundlage der Stahl-Zuschläge (Tarifkarte Stahl NRW).
+ * Tagesart: wt (Mo–Fr), sa, so, feiertag, hoch (Neujahr, 1. Mai, Ostern, Pfingsten, 25.12.; 24./31.12. ab heiligabendAb).
+ * Zeitband: frueh (06–14 Uhr), spaet (14–22 Uhr), nacht (22–06 Uhr). Die Pause wird vom größten Teil abgezogen.
+ * @returns { 'wt|frueh': Std., …, total }
+ */
+export function bandHours(date, start, end, pauseMin = 0, state = 'NW', heiligabendAb = '14:00') {
+  const s0 = minutes(start);
+  let e0 = minutes(end);
+  if (e0 <= s0) e0 += 24 * 60;
+  const b = {};
+  const holCache = {};
+  const ha = minutes(heiligabendAb);
+  for (let t = s0; t < e0; t++) {
+    const iso = addDays(date, Math.floor(t / 1440));
+    const y = Number(iso.slice(0, 4));
+    const hol = (holCache[y] ||= holidays(y, state));
+    const mod = t % 1440;
+    const band = mod < 360 || mod >= 1320 ? 'nacht' : mod < 840 ? 'frueh' : 'spaet';
+    const wd = weekday(iso);
+    const dt = premiumDay(iso) || ((iso.endsWith('-12-24') || iso.endsWith('-12-31')) && mod >= ha) ? 'hoch'
+      : hol[iso] ? 'feiertag' : wd === 0 ? 'so' : wd === 6 ? 'sa' : 'wt';
+    const k = `${dt}|${band}`;
+    b[k] = (b[k] || 0) + 1;
+  }
+  const keys = Object.keys(b);
+  if (keys.length) {
+    const largest = keys.reduce((a, k) => (b[k] > b[a] ? k : a), keys[0]);
+    b[largest] = Math.max(0, b[largest] - (pauseMin || 0));
+  }
+  const out = {};
+  for (const k of keys) out[k] = round2(b[k] / 60);
+  out.total = round2(sum(keys.map((k) => out[k])));
+  return out;
+}
+
+/** Ecklohn (Tariflohngruppe 6): fest eingetragen oder aus dem alten Nachtzuschlag (20 %) abgeleitet */
+const ecklohnOf = (profile) => profile.ecklohn || (profile.zuschlaege?.nachtProStd ? profile.zuschlaege.nachtProStd / 0.2 : 0);
+const shiftType = (start) => { const m = minutes(start); return m < 600 ? 'frueh' : m < 1080 ? 'spaet' : 'nacht'; };
+
+/** Zeilenhelfer: Betrag aus Stunden × Satz, steuer-/beitragsfreier Teil nach § 3b EStG bzw. SvEV */
+function lineMaker(profile, lines) {
+  const g = Math.min(profile.steuerGrundlohn || profile.stundenBasis, 50);
   const gSv = Math.min(g, 25);
-  const h = shiftHours(profile.rhythm.shift);
-  const lines = [];
-  const add = (key, name, hours, rate, freePct = 0) => {
+  const r = (x) => Math.round(x * 100 + 1e-6) / 100; // kaufmännisch, auch bei 18,525
+  return (key, name, hours, rate, freePct = 0) => {
     if (!(hours > 0) || !(rate > 0)) return;
-    rate = Math.round(rate * 100 + 1e-6) / 100; // kaufmännisch, auch bei 18,525
-    const amount = round2(hours * rate);
-    const stfrei = round2(Math.min(amount, hours * g * freePct));
-    const svfrei = round2(Math.min(amount, hours * gSv * freePct));
-    lines.push({ key, name, hours, rate, amount, stfrei, svfrei });
+    rate = r(rate);
+    const amount = r(hours * rate);
+    lines.push({ key, name, hours, rate, amount, stfrei: r(Math.min(amount, hours * g * freePct)), svfrei: r(Math.min(amount, hours * gSv * freePct)) });
   };
-  const hoch = premiumDay(day.date);
-  if (day.holiday || hoch) {
-    const hol = holidays(Number(day.date.slice(0, 4)), profile.state || 'NW');
-    const pct = hoch ? z.feiertagHochPct ?? 150 : z.feiertagPct;
-    add(hoch ? 'feiertagHoch' : 'feiertag', `Feiertagszuschlag ${pct} %`, h.total, (basis * pct) / 100, stfreiHolidayPct(day.date, hol));
-  } else if (day.weekday === 0) {
-    add('sonntag', 'Sonntagszuschlag', h.day, (basis * z.sonntagPct) / 100, 0.5);
-    add('sonntag', 'Sonntagszuschlag', h.night, (basis * z.sonntagPct) / 100, 0.5);
-  } else {
-    add('nacht', 'Nachtzuschlag', h.night, z.nachtProStd, 0.25);
-    if (day.weekday === 6) {
-      add('samstag', 'Samstagszuschlag', h.day, z.samstagProStd, 0);
-      add('samstagNacht', 'Samstag-Nacht-Zuschlag', h.night, (basis * z.samstagNachtPct) / 100, 0.5);
-    }
+}
+
+const fmtPct = (p) => String(p).replace('.', ',');
+
+/**
+ * Zuschläge einer Regelschicht nach Tarifkarte Stahl NRW.
+ * D (vom Durchschnittslohn = Stundenbasis): Samstag-Nacht 50 %, Sonntag 70 %, Feiertag 100 %, hohe Feiertage 150 %.
+ * E (vom Ecklohn): Spät 12,5 %, Nacht 20 %, Samstag früh 15 %, Samstag spät 25 %.
+ * Die Frühschicht hat an Sonn- und Feiertagen nur den D-Zuschlag.
+ */
+export function shiftPremiums(day, profile, shift = profile.rhythm.shift) {
+  const z = profile.zuschlaege;
+  const D = profile.stundenBasis;
+  const E = ecklohnOf(profile);
+  const lines = [];
+  const add = lineMaker(profile, lines);
+  const h = bandHours(day.date, shift.start, shift.end, shift.pauseMin, profile.state || 'NW', profile.heiligabendAb || '14:00');
+  const early = shiftType(shift.start) === 'frueh';
+  const hol = holidays(Number(day.date.slice(0, 4)), profile.state || 'NW');
+  for (const [k, hours] of Object.entries(h)) {
+    if (k === 'total') continue;
+    const [dt, band] = k.split('|');
+    // D-Anteil nach Tagesart
+    if (dt === 'hoch') add('feiertagHoch', `Feiertagszuschlag ${z.feiertagHochPct} %`, hours, (D * z.feiertagHochPct) / 100, stfreiHolidayPct(day.date, hol) > 1.25 ? 1.5 : 1.25);
+    else if (dt === 'feiertag') add('feiertag', `Feiertagszuschlag ${z.feiertagPct} %`, hours, (D * z.feiertagPct) / 100, 1.25);
+    else if (dt === 'so') add('sonntag', `Sonntagszuschlag ${z.sonntagPct} %`, hours, (D * z.sonntagPct) / 100, 0.5);
+    else if (dt === 'sa' && band === 'nacht') add('samstagNacht', `Samstag-Nacht-Zuschlag ${z.samstagNachtPct} %`, hours, (D * z.samstagNachtPct) / 100, 0.5);
+    // E-Anteil nach Zeitband (Frühschicht an Sonn-/Feiertagen ohne)
+    if ((dt === 'so' || dt === 'feiertag' || dt === 'hoch') && early) continue;
+    if (band === 'nacht') add('nacht', `Nachtzuschlag ${fmtPct(z.eNachtPct)} % (E)`, hours, (E * z.eNachtPct) / 100, 0.25);
+    else if (band === 'spaet') {
+      const pct = dt === 'sa' ? z.eSaSpaetPct : z.eSpaetPct;
+      add(dt === 'sa' ? 'samstagSpaet' : 'spaet', `${dt === 'sa' ? 'Samstag-Spät' : 'Spätschicht'}zuschlag ${fmtPct(pct)} % (E)`, hours, (E * pct) / 100, 0);
+    } else if (band === 'frueh' && dt === 'sa') add('samstag', `Samstag-Früh-Zuschlag ${fmtPct(z.eSaFruehPct)} % (E)`, hours, (E * z.eSaFruehPct) / 100, 0);
   }
   return lines;
 }
@@ -186,36 +241,37 @@ const endPlus = (hhmm, hours) => {
 
 /** Mehrarbeit: Grundvergütung je Stunde und Zuschläge (Feiertag, Sonntag, Nacht, sonst tagPct) */
 export function overtimeLines(date, start, end, pauseMin, profile, alreadyToday = 0) {
-  const h = classifyHours(date, start, end, pauseMin, profile.state || 'NW', profile.heiligabendAb || '14:00');
+  const h = bandHours(date, start, end, pauseMin, profile.state || 'NW', profile.heiligabendAb || '14:00');
   if (!(h.total > 0)) return [];
-  const basis = profile.stundenBasis;
+  const D = profile.stundenBasis;
+  const E = ecklohnOf(profile);
   const z = profile.zuschlaege;
-  const g = Math.min(profile.steuerGrundlohn || basis, 50);
-  const gSv = Math.min(g, 25);
-  const r = (x) => Math.round(x * 100 + 1e-6) / 100;
   const lines = [];
-  const add = (key, name, hours, rate, freePct = 0) => {
-    if (!(hours > 0) || !(rate > 0)) return;
-    rate = r(rate);
-    const amount = r(hours * rate);
-    lines.push({ key, name, hours, rate, amount, stfrei: r(Math.min(amount, hours * g * freePct)), svfrei: r(Math.min(amount, hours * gSv * freePct)) });
-  };
-  add('maGrund', 'Mehrarbeit (Stunden)', h.total, basis);
+  const add = lineMaker(profile, lines);
   const hol = holidays(Number(date.slice(0, 4)), profile.state || 'NW');
-  add('maFeiertagHoch', `Mehrarbeit Feiertag ${z.feiertagHochPct ?? 150} %`, h.feiertagHoch, (basis * (z.feiertagHochPct ?? 150)) / 100, stfreiHolidayPct(date, hol) > 1.25 ? 1.5 : 1.25);
-  add('maFeiertag', `Mehrarbeit Feiertag ${z.feiertagPct} %`, h.feiertag, (basis * z.feiertagPct) / 100, 1.25);
-  add('maSonntag', 'Mehrarbeit Sonntag', h.sonntag, (basis * z.sonntagPct) / 100, 0.5);
-  add('maNacht', 'Mehrarbeit Nacht', h.nacht + h.satNacht, (basis * (profile.mehrarbeitNachtPct ?? 50)) / 100, 0.25);
-  // Tarif: die ersten Mehrarbeitsstunden eines Tages (Standard 2) mit 25 %, weitere mit 50 %
-  const tag = h.tag + h.satTag;
+  const get = (pred) => round2(sum(Object.entries(h).filter(([k]) => k !== 'total' && pred(...k.split('|'))).map(([, v]) => v)));
+  add('maGrund', 'Mehrarbeit (Stunden)', h.total, D);
+  add('maFeiertagHoch', `Mehrarbeit Feiertag ${z.feiertagHochPct} %`, get((dt) => dt === 'hoch'), (D * z.feiertagHochPct) / 100, stfreiHolidayPct(date, hol) > 1.25 ? 1.5 : 1.25);
+  add('maFeiertag', `Mehrarbeit Feiertag ${z.feiertagPct} %`, get((dt) => dt === 'feiertag'), (D * z.feiertagPct) / 100, 1.25);
+  add('maSonntag', `Mehrarbeit Sonntag ${z.sonntagPct} %`, get((dt) => dt === 'so'), (D * z.sonntagPct) / 100, 0.5);
+  const werktag = (dt) => dt === 'wt' || dt === 'sa';
+  add('maNacht', `Mehrarbeit Nacht ${profile.mehrarbeitNachtPct ?? 50} %`, get((dt, band) => werktag(dt) && band === 'nacht'), (D * (profile.mehrarbeitNachtPct ?? 50)) / 100, 0.25);
+  // Mo–Sa tagsüber: die ersten Mehrarbeitsstunden eines Tages (Standard 2) mit 25 %, weitere mit 50 %
+  const tag = get((dt, band) => werktag(dt) && band !== 'nacht');
   const first = Math.max(0, Math.min(tag, (profile.mehrarbeitStufeStd ?? 2) - alreadyToday));
   const low = profile.mehrarbeitPct ?? 25;
   const high = profile.mehrarbeitFreiPct ?? 50;
-  add('maTag', `Mehrarbeit ${low} %`, first, (basis * low) / 100, 0);
-  add('maTag2', `Mehrarbeit ${high} %`, round2(tag - first), (basis * high) / 100, 0);
-  add('maNachtZ', 'Nachtzuschlag Mehrarbeit', h.nacht + h.satNacht, z.nachtProStd, 0.25);
+  add('maTag', `Mehrarbeit ${low} %`, first, (D * low) / 100, 0);
+  add('maTag2', `Mehrarbeit ${high} %`, round2(tag - first), (D * high) / 100, 0);
+  // E-Anteile: nachts immer 20 %; spät nur an Sonn-/Feiertagen 12,5 %
+  add('maNachtZ', `Nachtzuschlag Mehrarbeit ${fmtPct(z.eNachtPct)} % (E)`, get((dt, band) => band === 'nacht'), (E * z.eNachtPct) / 100, 0.25);
+  add('maSpaetZ', `Spätzuschlag Mehrarbeit ${fmtPct(z.eSpaetPct)} % (E)`, get((dt, band) => band === 'spaet' && !werktag(dt)), (E * z.eSpaetPct) / 100, 0);
   return lines;
 }
+
+/** Schichtzeiten eines Arbeitstags: getauscht (from/to) oder laut Rhythmus */
+export const shiftOfDay = (day, profile) => (day.kind === 'schicht' && day.from && day.to
+  ? { start: day.from, end: day.to, pauseMin: day.pauseMin ?? profile.rhythm.shift.pauseMin } : profile.rhythm.shift);
 
 /** Zeilen eines Tages außer den Zuschlägen der Regelschicht: Mehrarbeit, Verlängerung, Bereitschaft, Urlaub/Krankheit */
 export function dayExtraLines(day, profile) {
@@ -225,7 +281,8 @@ export function dayExtraLines(day, profile) {
     lines.push(...overtimeLines(day.date, day.from || shift.start, day.to || shift.end, day.pauseMin ?? shift.pauseMin, profile));
   }
   if (day.kind === 'schicht' && day.extraHours > 0) {
-    lines.push(...overtimeLines(day.date, shift.end, endPlus(shift.end, day.extraHours), 0, profile));
+    const own = shiftOfDay(day, profile);
+    lines.push(...overtimeLines(day.date, own.end, endPlus(own.end, day.extraHours), 0, profile));
   }
   if (day.bereitschaft > 0) {
     const b = profile.bereitschaft || {};
@@ -283,7 +340,7 @@ export function calcMonth(key, profile, month = {}) {
   for (const f of profile.fixed || []) {
     if (f.amount) lines.push({ key: 'fix', name: f.name, amount: round2(f.amount), stfrei: 0, svfrei: 0 });
   }
-  lines.push(...group(days.filter((d) => d.kind === 'schicht').flatMap((d) => shiftPremiums(d, profile))));
+  lines.push(...group(days.filter((d) => d.kind === 'schicht').flatMap((d) => shiftPremiums(d, profile, shiftOfDay(d, profile)))));
   const dayLines = days.flatMap((d) => dayExtraLines(d, profile));
   lines.push(...group(dayLines));
   const hasOvertime = dayLines.some((l) => l.key.startsWith('ma'));
@@ -370,7 +427,9 @@ export const DEFAULT_PROFILE = {
   fixed: [{ name: 'Grundgehalt', amount: 0 }],
   stundenBasis: 0,
   steuerGrundlohn: 0,
-  zuschlaege: { nachtProStd: 0, samstagProStd: 0, samstagNachtPct: 50, sonntagPct: 70, feiertagPct: 100, feiertagHochPct: 150 },
+  ecklohn: 0, // Ecklohn Tariflohngruppe 6 (Grundlage der E-Zuschläge)
+  // Tarifkarte Stahl NRW: D = vom Durchschnittslohn (Stundenbasis), E = vom Ecklohn
+  zuschlaege: { eSpaetPct: 12.5, eNachtPct: 20, eSaFruehPct: 15, eSaSpaetPct: 25, samstagNachtPct: 50, sonntagPct: 70, feiertagPct: 100, feiertagHochPct: 150 },
   heiligabendAb: '14:00', // 24./31.12.: ab dieser Uhrzeit Zuschlag wie an hohen Feiertagen
   mehrarbeitPct: 25, // die ersten Mehrarbeitsstunden eines Tages
   mehrarbeitStufeStd: 2, // so viele Stunden pro Tag mit dem niedrigen Satz
