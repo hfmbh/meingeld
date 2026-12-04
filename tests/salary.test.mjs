@@ -156,3 +156,22 @@ test('Mehrarbeit nachts: Mo–Fr nur 50 % D, Samstag zusätzlich 20 % E', () => 
   assert.deepEqual(keys('2027-02-03'), [['maGrund', 40], ['maNacht', 20]]);
   assert.deepEqual(keys('2027-02-06'), [['maGrund', 40], ['maNacht', 20], ['maNachtZ', 4]]);
 });
+
+test('Mehrarbeit: Grundvergütung bis 16 Std. ausgezahlt, Rest aufs Mehrarbeitskonto, Zuschläge immer', () => {
+  const p = normalizeProfile({ ...profile, stundenBasis: 40, ecklohn: 20 });
+  const free = calcMonth('2027-02', p).days.filter((d) => d.kind === 'frei' && d.weekday >= 1 && d.weekday <= 5).slice(0, 3);
+  const days = Object.fromEntries(free.map((d) => [d.date, { kind: 'mehrarbeit', from: '06:00', to: '14:15', pauseMin: 30 }]));
+  const r = calcMonth('2027-02', p, { days });
+  const grund = r.lines.find((l) => l.key === 'maGrund');
+  assert.equal(grund.hours, 16);
+  assert.equal(grund.amount, 640);
+  assert.equal(r.kontoHours, 7.25); // 3 × 7,75 − 16
+  assert.equal(r.overtimeHours, 23.25);
+  // Zuschläge für alle 23,25 Std.: je Tag 2 Std. 25 % und 5,75 Std. 50 %
+  assert.equal(r.lines.find((l) => l.key === 'maTag').hours, 6);
+  assert.equal(r.lines.find((l) => l.key === 'maTag2').hours, 17.25);
+  // Unter der Grenze: nichts aufs Konto
+  const one = calcMonth('2027-02', p, { days: { [free[0].date]: days[free[0].date] } });
+  assert.equal(one.kontoHours, 0);
+  assert.equal(one.lines.find((l) => l.key === 'maGrund').hours, 7.75);
+});

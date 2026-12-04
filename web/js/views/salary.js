@@ -156,6 +156,9 @@ export function Salary() {
   if (!profile || !profileComplete(profile)) return html`<${SalarySetup} profile=${profile} />`;
   const r = calcMonth(key, profile, monthOverrides(key));
   const overrides = monthOverrides(key);
+  // Mehrarbeitskonto: Startwert + Stunden aller erfassten Monate bis einschließlich diesem
+  const konto = round2((profile.mehrarbeitskontoStart || 0) + sum(Object.keys(monthsSetting()).filter((k) => k <= key)
+    .map((k) => (k === key ? r.kontoHours : calcMonth(k, profile, monthOverrides(k)).kontoHours))));
   const contract = contractById(SALARY_CONTRACT_ID);
   const transferred = contract?.schedule?.find((s) => s.date === r.payday);
   const outdated = transferred && Math.abs(transferred.payment - r.auszahlung) >= 0.01;
@@ -210,6 +213,8 @@ export function Salary() {
           <div class="row"><span class="grow">${l.name}${l.hours ? html`<br /><span class="muted small">${hoursText(l)}${l.stfrei ? ` · ${euro(l.stfrei)} steuerfrei` : ''}</span>` : ''}</span><span class="num">${euro(l.amount)}</span></div>`)}
         ${(profile.extras || []).map((e, i) => !r.replacedExtras.includes(i) && html`<${AmountInput} label=${`${e.name} (diesen Monat)`} value=${overrides.extras?.[i] ?? e.amount} onChange=${(v) => setExtra(i, v)} />`)}
         <div class="row"><b class="grow">Gesamtbrutto</b><b class="num">${euro(r.brutto)}</b></div>
+        ${(r.kontoHours > 0 || konto !== 0) && html`
+          <div class="row"><span class="grow">Mehrarbeitskonto<br /><span class="muted small">${r.kontoHours > 0 ? `+${fmtH(r.kontoHours)} Std. in diesem Monat (Grundvergütung über ${profile.mehrarbeitAuszahlungMaxStd} Std., Wert ca. ${euro(r.kontoValue)}) · ` : ''}Stand Ende ${fmtMonth(key)}</span></span><span class="num">${fmtH(konto)} Std.</span></div>`}
       <//>
 
       <${Section} header="Abzüge" footer=${r.sonstig ? `Einmalzahlung ${euro(r.sonstig)} wird als sonstiger Bezug versteuert (Näherung: hochgerechnetes Jahresgehalt).` : null}>
@@ -358,6 +363,8 @@ function SalaryProfileEditor({ close, profile }) {
         <${AmountInput} label="Bereitschaft So/Feiertag €/Std." value=${p.bereitschaft.so} onChange=${(v) => sub('bereitschaft', { so: num(v) })} />
         <${AmountInput} label="Zulage Urlaub €/Std." value=${p.urlaubProStd} onChange=${(v) => set({ urlaubProStd: num(v) })} />
         <${AmountInput} label="Zulage Krankheit €/Std." value=${p.krankProStd} onChange=${(v) => set({ krankProStd: num(v) })} />
+        <${AmountInput} label="Mehrarbeit ausgezahlt bis Std./Monat" value=${p.mehrarbeitAuszahlungMaxStd} onChange=${(v) => set({ mehrarbeitAuszahlungMaxStd: num(v) })} />
+        <${AmountInput} label="Mehrarbeitskonto Startstand (Std.)" value=${p.mehrarbeitskontoStart} onChange=${(v) => set({ mehrarbeitskontoStart: v ?? 0 })} />
       <//>
 
       <${LinesEditor} title="Weitere Beträge pro Monat (Durchschnitt)" lines=${p.extras} withFree onChange=${(extras) => set({ extras })}

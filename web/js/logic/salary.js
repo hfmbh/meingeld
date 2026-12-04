@@ -342,7 +342,19 @@ export function calcMonth(key, profile, month = {}) {
   }
   lines.push(...group(days.filter((d) => d.kind === 'schicht').flatMap((d) => shiftPremiums(d, profile, shiftOfDay(d, profile)))));
   const dayLines = days.flatMap((d) => dayExtraLines(d, profile));
-  lines.push(...group(dayLines));
+  const grouped = group(dayLines);
+  // Grundvergütung der Mehrarbeit nur bis zur Grenze pro Monat (Standard 16 Std.) ausgezahlt,
+  // darüber gehen die Stunden aufs Mehrarbeitskonto; die Zuschläge werden immer ausgezahlt.
+  let kontoHours = 0;
+  const cap = profile.mehrarbeitAuszahlungMaxStd ?? 16;
+  const grund = grouped.find((l) => l.key === 'maGrund');
+  if (grund && cap >= 0 && grund.hours > cap) {
+    kontoHours = round2(grund.hours - cap);
+    grund.hours = cap;
+    grund.amount = round2(cap * grund.rate);
+    grund.name = `Mehrarbeit (Stunden, bis ${cap} Std. ausgezahlt)`;
+  }
+  lines.push(...grouped.filter((l) => l.amount > 0));
   const hasOvertime = dayLines.some((l) => l.key.startsWith('ma'));
   const hasStandby = dayLines.some((l) => l.key.startsWith('bereit'));
 
@@ -407,7 +419,7 @@ export function calcMonth(key, profile, month = {}) {
     key, days, lines, brutto, laufend, sonstig, stfrei, svfrei, steuerBrutto: round2(steuerLaufend + sonstig), svBrutto: round2(svLaufend + sonstig),
     lst, soli, kist, rv, av, kv, pv, kvGesamt, pvGesamt, kvAg, pvAg, kvFreiwillig: !!sv.freiwillig,
     netto, abzuege, auszahlung, payday: payday(key, profile),
-    replacedExtras, shifts: worked.length, overtimeHours: round2(sum(dayLines.filter((l) => l.key === 'maGrund').map((l) => l.hours))),
+    replacedExtras, kontoHours, kontoValue: round2(kontoHours * profile.stundenBasis), shifts: worked.length, overtimeHours: round2(sum(dayLines.filter((l) => l.key === 'maGrund').map((l) => l.hours))),
     absentDays: days.filter((d) => d.planned === 'schicht' && ['urlaub', 'krank', 'krankOhneAu'].includes(d.kind)).length, sundays: worked.filter((d) => d.weekday === 0 && !d.holiday).length,
     saturdays: worked.filter((d) => d.weekday === 6 && !d.holiday).length, holidaysWorked: worked.filter((d) => d.holiday || premiumDay(d.date)).length,
   };
@@ -431,6 +443,8 @@ export const DEFAULT_PROFILE = {
   // Tarifkarte Stahl NRW: D = vom Durchschnittslohn (Stundenbasis), E = vom Ecklohn
   zuschlaege: { eSpaetPct: 12.5, eNachtPct: 20, eSaFruehPct: 15, eSaSpaetPct: 25, samstagNachtPct: 50, sonntagPct: 70, feiertagPct: 100, feiertagHochPct: 150 },
   heiligabendAb: '14:00', // 24./31.12.: ab dieser Uhrzeit 150 % (Tarif: Spät- und Nachtschicht; am besten = Ende der Frühschicht)
+  mehrarbeitAuszahlungMaxStd: 16, // Grundvergütung der Mehrarbeit wird bis hierhin ausgezahlt, der Rest aufs Mehrarbeitskonto
+  mehrarbeitskontoStart: 0, // Stand des Mehrarbeitskontos vor dem ersten erfassten Monat (Std.)
   mehrarbeitPct: 25, // die ersten Mehrarbeitsstunden eines Tages
   mehrarbeitStufeStd: 2, // so viele Stunden pro Tag mit dem niedrigen Satz
   mehrarbeitFreiPct: 50, // ab der 3. Mehrarbeitsstunde des Tages
