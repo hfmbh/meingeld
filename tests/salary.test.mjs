@@ -241,3 +241,15 @@ test('TAF: nur Zuschläge, keine Grundvergütung', () => {
 });
 
 const round2 = (x) => Math.round(x * 100) / 100;
+
+test('Rufbereitschaft standardmäßig 06:00 bis 06:00, Arbeit am nächsten Morgen zählt nicht', () => {
+  const p = normalizeProfile({ ...profile, bereitschaft: { moSa: 2, saAb22: 3, so: 4 } });
+  const bs = { from: '06:00', to: '06:00' };
+  // Mi Schicht 05:30–13:45 (30 Min. Pause), Do wieder Schicht ab 05:30
+  const wed = { date: '2027-02-03', weekday: 3, kind: 'schicht', planned: 'schicht', bereitschaft: bs, next: { date: '2027-02-04', kind: 'schicht' } };
+  // 24 Std. − 7:45 Arbeit am Mittwoch − 0:30 am Donnerstagmorgen + 0:30 Pause = 16,25 Std.
+  assert.equal(standbyLines(wed, p).find((l) => l.key === 'bereitMoSa').hours, 16.25);
+  // Do frei: dann zählt der Morgen mit
+  const wedFree = { ...wed, next: { date: '2027-02-04', kind: 'frei' } };
+  assert.equal(standbyLines(wedFree, p).find((l) => l.key === 'bereitMoSa').hours, 16.75);
+});

@@ -5,7 +5,7 @@
 import { html, useState } from '../lib.js';
 import { AmountInput, Labeled, Page, Row, Section, Segmented, Select, Sheet, TextInput, Toggle } from '../components.js';
 import { applyProposals, comparePayslip, hourDiffs, parsePayslip, slipRecord } from '../logic/payslip.js';
-import { DAY_KINDS, TAF_PRO_JAHR, DEFAULT_PROFILE, calcMonth, classifyHours, dayEntry, dayExtraLines, isShiftDay, normalizeProfile, profileComplete, shiftOfDay, shiftPremiums } from '../logic/salary.js';
+import { DAY_KINDS, STANDBY_FROM, STANDBY_TO, TAF_PRO_JAHR, DEFAULT_PROFILE, calcMonth, classifyHours, dayEntry, dayExtraLines, isShiftDay, normalizeProfile, profileComplete, shiftOfDay, shiftPremiums } from '../logic/salary.js';
 import { contractById, saveContract, setSetting, setting, state } from '../store.js';
 import { chooseAction, link, openSheet, toast } from '../ui.js';
 import { addDays, addMonths, euro, fmtDate, fmtMonth, monthKey, round2, sum, today } from '../util.js';
@@ -91,7 +91,7 @@ function DaySheet({ close, day, profile }) {
     return {
       kind: day.kind, from: day.from || shift.start, to: day.to || shift.end, pauseMin: day.pauseMin ?? shift.pauseMin,
       overtime: blocks,
-      bereitschaft: typeof day.bereitschaft === 'number' ? (day.bereitschaft > 0 ? { from: '00:00', to: '24:00' } : null) : day.bereitschaft || null,
+      bereitschaft: typeof day.bereitschaft === 'number' ? (day.bereitschaft > 0 ? { from: STANDBY_FROM, to: STANDBY_TO } : null) : day.bereitschaft || null,
       bereitschaftWoche: !!day.bereitschaftWoche, ganzeWoche: false,
     };
   });
@@ -169,11 +169,11 @@ function DaySheet({ close, day, profile }) {
           <${Row} onClick=${() => set({ overtime: [...e.overtime, { from: '18:00', to: '22:00', pauseMin: 0 }] })} chevron=${false}><span class="grow link-text">＋ Zeitraum hinzufügen</span><//>
         <//>
         <${Section} header="Rufbereitschaft"
-          footer=${`Vergütet wird die Zeit außerhalb der Arbeit: Mo–Sa ${euro(profile.bereitschaft.moSa)}, Sa ab 22 Uhr ${euro(profile.bereitschaft.saAb22 || profile.bereitschaft.moSa)}, So/Feiertag ${euro(profile.bereitschaft.so)} je Std.`}>
-          <${Toggle} label="Rufbereitschaft" checked=${!!e.bereitschaft} onChange=${(v) => set({ bereitschaft: v ? { from: '00:00', to: '24:00' } : null })} />
+          footer=${`Standard: 06:00 bis 06:00 am Folgetag. Vergütet wird nur die Zeit, in der nicht gearbeitet wird (auch die Frühschicht am nächsten Morgen zählt als Arbeit): Mo–Sa ${euro(profile.bereitschaft.moSa)}, Sa ab 22 Uhr ${euro(profile.bereitschaft.saAb22 || profile.bereitschaft.moSa)}, So/Feiertag ${euro(profile.bereitschaft.so)} je Std.`}>
+          <${Toggle} label="Rufbereitschaft" checked=${!!e.bereitschaft} onChange=${(v) => set({ bereitschaft: v ? { from: STANDBY_FROM, to: STANDBY_TO } : null })} />
           ${e.bereitschaft && html`
             ${timeRow('Von', e.bereitschaft.from, (v) => set({ bereitschaft: { ...e.bereitschaft, from: v } }))}
-            ${timeRow('Bis', e.bereitschaft.to === '24:00' ? '00:00' : e.bereitschaft.to, (v) => set({ bereitschaft: { ...e.bereitschaft, to: v === '00:00' ? '24:00' : v } }))}
+            ${timeRow((e.bereitschaft.to === '24:00' ? '00:00' : e.bereitschaft.to) <= e.bereitschaft.from ? 'Bis (Folgetag)' : 'Bis', e.bereitschaft.to === '24:00' ? '00:00' : e.bereitschaft.to, (v) => set({ bereitschaft: { ...e.bereitschaft, to: v === '00:00' ? '24:00' : v } }))}
             <${Toggle} label=${`Beginn der Bereitschaftswoche (+${euro(profile.bereitschaft.wegepauschaleWoche || 0)} Wegepauschale)`} checked=${e.bereitschaftWoche} onChange=${(v) => set({ bereitschaftWoche: v })} />
             <${Toggle} label="Für 7 Tage ab heute eintragen" checked=${e.ganzeWoche} onChange=${(v) => set({ ganzeWoche: v, bereitschaftWoche: v || e.bereitschaftWoche })} />`}
         <//>`}
@@ -246,7 +246,7 @@ export function Salary() {
         const k = iso.slice(0, 7);
         const existing = dayEntry(all[k]?.days?.[iso]);
         const planned = isShiftDay(iso, profile.rhythm) ? 'schicht' : 'frei';
-        put(iso, { kind: planned, ...existing, bereitschaft: { from: '00:00', to: '24:00' } });
+        put(iso, { kind: planned, ...existing, bereitschaft: { from: STANDBY_FROM, to: STANDBY_TO } });
       }
     }
     setSetting('salaryMonths', all);
