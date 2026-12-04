@@ -425,7 +425,13 @@ export function calcMonth(key, profile, month = {}) {
     if (f.amount) lines.push({ key: 'fix', name: f.name, amount: round2(f.amount), stfrei: 0, svfrei: 0 });
   }
   lines.push(...group(days.filter((d) => d.kind === 'schicht').flatMap((d) => shiftPremiums(d, profile, shiftOfDay(d, profile)))));
-  lines.push(...group(tafDays.flatMap((d) => shiftPremiums(d, profile, shiftOfDay(d, profile)))).map((l) => ({ ...l, name: `${l.name} (TAF)`, taf: true })));
+  // TAF: nur an Zuschlagstagen (Samstag, Sonntag, Feiertag) gibt es deren Zuschläge; Mo–Fr gar keinen Zuschlag
+  const tafPremiums = (d) => shiftPremiums(d, profile, shiftOfDay(d, profile)).filter((l) => {
+    const dt = l.key;
+    return ['samstag', 'samstagSpaet', 'samstagNacht', 'sonntag', 'feiertag', 'feiertagHoch'].includes(dt)
+      || ((d.weekday === 0 || d.weekday === 6 || d.holiday || premiumDay(d.date)) && (dt === 'nacht' || dt === 'spaet'));
+  });
+  lines.push(...group(tafDays.flatMap(tafPremiums)).map((l) => ({ ...l, name: `${l.name} (TAF)`, taf: true })));
   const dayLines = days.flatMap((d) => dayExtraLines(d, profile));
   const grouped = group(dayLines);
   // Grundvergütung der Mehrarbeit nur bis zur Grenze pro Monat (Standard 16 Std.) ausgezahlt,

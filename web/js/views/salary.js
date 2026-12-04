@@ -143,7 +143,7 @@ function DaySheet({ close, day, profile }) {
           <${AmountInput} label="Pause (Minuten)" value=${e.pauseMin} onChange=${(v) => set({ pauseMin: v ?? 0 })} />
         <//>`}
       ${e.kind === 'taf' && html`
-        <${Section} header="Tarifausgleichsschicht (TAF)" footer=${`Pflichtschicht an einem freien Tag (${TAF_PRO_JAHR} pro Jahr): keine Grundvergütung – die ist im Monatsgehalt enthalten. Bezahlt werden nur die Zuschläge, z. B. Samstag, Sonntag, Feiertag oder Nacht. Werktags ändert sich am Gehalt also fast nichts (nur der Nachtzuschlag vor 6 Uhr wie bei jeder Frühschicht).`}>
+        <${Section} header="Tarifausgleichsschicht (TAF)" footer=${`Pflichtschicht an einem freien Tag (${TAF_PRO_JAHR} pro Jahr): keine Grundvergütung – die ist im Monatsgehalt enthalten. Bezahlt werden nur die Zuschläge, z. B. Samstag, Sonntag, Feiertag oder Nacht. Montag bis Freitag gibt es keinen Zuschlag – am Gehalt ändert sich also nichts.`}>
           <div class="row"><${Segmented} value=${types.find((t) => t.start === e.from && t.end === e.to)?.name}
             onChange=${(name) => { const t = types.find((x) => x.name === name); set({ from: t.start, to: t.end, pauseMin: t.pauseMin ?? 30 }); }}
             options=${types.map((t) => ({ value: t.name, label: t.name }))} /></div>
@@ -259,7 +259,7 @@ export function Salary() {
   };
 
   return html`
-    <${Page} title="Gehalt" backTo="" backLabel="Übersicht"
+    <${Page} title="Gehalt"
       actions=${html`<button class="link" onClick=${() => openSheet(SalaryProfileEditor, { profile })}>Profil</button>`}>
       <${Section}>
         <div class="row month-picker">
@@ -455,7 +455,7 @@ function ImportButton({ label = 'Gehaltsprofil laden (.json)' }) {
 
 function SalarySetup({ profile }) {
   return html`
-    <${Page} title="Gehalt" backTo="" backLabel="Übersicht">
+    <${Page} title="Gehalt">
       <${Section} footer="Das Profil enthält Grundgehalt, Zulagen, Zuschlagssätze, Steuerklasse und Krankenkasse. Es bleibt nur auf diesem Gerät.">
         <div class="row hint"><span class="hint-icon">💼</span><span>Der Gehaltsrechner berechnet dein Gehalt aus deinem Schichtrhythmus und überträgt es als erwartetes Gehalt in QuantumCash.</span></div>
         <${ImportButton} />

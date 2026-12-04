@@ -226,9 +226,9 @@ test('TAF: nur Zuschläge, keine Grundvergütung', () => {
   const freeSunday = days.find((d) => d.planned === 'frei' && d.weekday === 0 && !d.holiday).date;
   const freeWeekday = days.find((d) => d.planned === 'frei' && d.weekday >= 1 && d.weekday <= 5 && !d.holiday).date;
   const base = calcMonth('2027-01', profile);
-  // werktags: nur der Nachtzuschlag für 05:30–06:00 (wie bei jeder Frühschicht), sonst kein Unterschied
+  // werktags: kein Unterschied (auch kein Nachtzuschlag vor 6 Uhr)
   const wt = calcMonth('2027-01', profile, { days: { [freeWeekday]: { kind: 'taf' } } });
-  assert.equal(round2(wt.brutto - base.brutto), round2(0.5 * 15 * 0.2));
+  assert.equal(wt.brutto, base.brutto);
   // tagsüber ganz ohne Zuschlag
   const tag = calcMonth('2027-01', profile, { days: { [freeWeekday]: { kind: 'taf', from: '06:00', to: '14:00', pauseMin: 30 } } });
   assert.equal(tag.brutto, base.brutto);
