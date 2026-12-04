@@ -40,9 +40,8 @@ export function holidays(y, state = 'NW') {
 
 export const weekday = (iso) => { const { y, m, d } = parts(iso); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); }; // 0 = So
 
-/** Ist laut Rhythmus an diesem Tag Schicht? Vor dem ersten Schichttag gilt der Rhythmus nicht. */
+/** Ist laut Rhythmus an diesem Tag Schicht? Der Rhythmus gilt auch vor dem Bezugstag (rückwärts fortgeschrieben). */
 export function isShiftDay(iso, rhythm) {
-  if (iso < rhythm.start) return false;
   const cycle = rhythm.work + rhythm.off;
   const k = ((daysBetween(rhythm.start, iso) % cycle) + cycle) % cycle;
   return k < rhythm.work;

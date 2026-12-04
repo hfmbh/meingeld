@@ -128,7 +128,7 @@ export function Salary() {
         ? html`⚠️ Übertragen sind ${euro(transferred.payment)} für diesen Monat – neu übertragen, um die Änderung zu übernehmen.`
         : html`Das erwartete Gehalt steht im <a href=${link('zahlungsplan')}>Zahlungsplan</a>, in der Vorschau und als Vertrag <a href=${link('vertrag', SALARY_CONTRACT_ID)}>„Gehalt“</a>. Kommt das echte Gehalt aufs Konto, wird es dort zugeordnet.`}</p>`}
 
-      <${Section} header="Schichtplan" footer=${`Tippe auf einen Tag, um ihn zu ändern: Schicht → Urlaub → Krank → Frei → Zusatzschicht. FS = Frühschicht, Feiertage sind rot.${r.days[0].date < profile.rhythm.start ? ` Der Rhythmus beginnt am ${fmtDate(profile.rhythm.start)} – Schichten davor bitte antippen.` : ''}`}>
+      <${Section} header="Schichtplan" footer=${`Tippe auf einen Tag, um ihn zu ändern: Schicht → Urlaub → Krank → Frei → Zusatzschicht. FS = Frühschicht, Feiertage sind rot.`}>
         <div class="row"><${Calendar} result=${r} onToggle=${toggleDay} /></div>
         ${overrides.days && Object.keys(overrides.days).length > 0 && html`
           <${Row} onClick=${() => setMonthOverrides(key, { days: {} })} chevron=${false}><span class="grow link-text">Änderungen in diesem Monat zurücksetzen</span><//>`}
@@ -251,8 +251,8 @@ function SalaryProfileEditor({ close, profile }) {
           options=${state.accounts.map((a) => ({ value: a.id, label: a.name }))} />
       <//>
 
-      <${Section} header="Schichtrhythmus" footer="Ab dem ersten Schichttag wiederholt sich der Rhythmus fortlaufend.">
-        <label class="row field"><span class="label">Erster Schichttag</span><input type="date" value=${p.rhythm.start} onInput=${(e) => e.target.value && sub('rhythm', { start: e.target.value })} /></label>
+      <${Section} header="Schichtrhythmus" footer="Der Rhythmus läuft fortlaufend – vor und nach diesem Tag. Es genügt ein beliebiger erster Tag eines Schichtblocks.">
+        <label class="row field"><span class="label">Erster Tag eines Schichtblocks</span><input type="date" value=${p.rhythm.start} onInput=${(e) => e.target.value && sub('rhythm', { start: e.target.value })} /></label>
         <${Select} label="Tage Schicht" value=${String(p.rhythm.work)} onChange=${(v) => sub('rhythm', { work: Number(v) })} options=${Array.from({ length: 14 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))} />
         <${Select} label="Tage frei" value=${String(p.rhythm.off)} onChange=${(v) => sub('rhythm', { off: Number(v) })} options=${Array.from({ length: 14 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))} />
         <label class="row field"><span class="label">Schichtbeginn</span><input type="time" value=${p.rhythm.shift.start} onInput=${(e) => e.target.value && shift({ start: e.target.value })} /></label>

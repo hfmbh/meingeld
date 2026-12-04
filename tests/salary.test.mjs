@@ -34,7 +34,9 @@ test('Feiertage NRW und Ostern', () => {
 test('Schichtrhythmus 6 Tage Schicht, 4 frei', () => {
   const rhythm = { start: '2026-12-09', work: 6, off: 4 };
   const on = ['2026-12-09', '2026-12-14', '2026-12-19', '2026-12-24', '2026-12-29', '2027-01-03'];
-  const off = ['2026-12-15', '2026-12-18', '2026-12-25', '2026-12-28', '2026-12-08', '2026-12-01'];
+  const off = ['2026-12-15', '2026-12-18', '2026-12-25', '2026-12-28', '2026-12-08', '2026-12-05'];
+  // auch vor dem Bezugstag: 29.11.–4.12. Schicht
+  for (const d of ['2026-11-29', '2026-12-01', '2026-12-04', '2026-11-19']) assert.ok(isShiftDay(d, rhythm), d);
   for (const d of on) assert.ok(isShiftDay(d, rhythm), d);
   for (const d of off) assert.ok(!isShiftDay(d, rhythm), d);
   assert.deepEqual(shiftHours({ start: '05:30', end: '13:45', pauseMin: 30 }), { total: 7.75, night: 0.5, day: 7.25 });
