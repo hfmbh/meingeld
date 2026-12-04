@@ -159,7 +159,10 @@ export function ContractsList() {
   const openReceipts = state.receipts.filter((r) => !r.contractId || (!r.transactionId && r.kind !== 'contract')).length;
   const dismiss = (s) => setSetting('dismissedSuggestions', [...dismissed, s.key]);
   const adopt = (s) => openSheet(ContractEditor, {
-    prefill: { name: s.plate ? `${s.name} ${s.plate}` : s.name, provider: s.name, category: s.category, amount: s.lastAmount, interval: s.interval, utilityKind: detectUtility(s.name), accountId, plate: s.plate || '' },
+    prefill: {
+      name: s.plate ? `${s.name} ${s.plate}` : s.ref ? `${s.name} ${s.ref}` : s.name, provider: s.name, category: s.category, amount: s.lastAmount, interval: s.interval,
+      utilityKind: detectUtility(`${s.name} ${s.purpose || ''}`), accountId, plate: s.plate || '', contractNumber: s.ref || '',
+    },
     paymentIds: s.paymentIds,
   });
 
@@ -210,7 +213,7 @@ export function ContractsList() {
           ${suggestions.map((s) => html`
             <div class="row">
               <${CategoryIcon} id=${s.category} size=${32} />
-              <span class="grow ellipsis"><span class="ellipsis">${s.name}${s.plate ? ` · 🚗 ${s.plate}` : ''}</span><span class="muted small">${s.standingOrder ? 'Dauerauftrag · ' : ''}${interval(s.interval).name} · ${s.paymentIds.length} Zahlungen · ${euro(s.lastAmount)}</span></span>
+              <span class="grow ellipsis"><span class="ellipsis">${s.name}${s.plate ? ` · 🚗 ${s.plate}` : ''}${s.ref ? ` · Nr. ${s.ref}` : ''}</span><span class="muted small">${s.standingOrder ? 'Dauerauftrag · ' : ''}${interval(s.interval).name} · ${s.paymentIds.length} Zahlungen · ${euro(s.lastAmount)}</span></span>
               <button class="icon-btn small" aria-label="Ausblenden" title="Kein Vertrag" onClick=${() => dismiss(s)}>✕</button>
               <button class="icon-btn" aria-label=${`${s.name} als Vertrag anlegen`} onClick=${() => adopt(s)}>＋</button>
             </div>`)}

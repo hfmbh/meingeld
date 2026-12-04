@@ -16,6 +16,44 @@ export function normalizedKey(counterparty, purpose) {
   return key || null;
 }
 
+const DATE_LIKE = /^(?:(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:19|20)\d{2})$/;
+
+/** Nummern im Verwendungszweck/Mandat (z. B. Kassenzeichen, Objekt-Nr.), ohne Datumsangaben */
+export function refTokens(p) {
+  const text = [p.purpose, p.reference].filter(Boolean).join(' ').toUpperCase();
+  const out = new Set();
+  for (const raw of text.split(/[\s,;:()]+/)) {
+    const t = raw.replace(/[.\-/]/g, '');
+    if (t.length < 5 || t.length > 24 || !/^[A-Z0-9]+$/.test(t)) continue;
+    if ((t.match(/\d/g) || []).length < 4 || DATE_LIKE.test(t)) continue;
+    out.add(t);
+  }
+  return [...out];
+}
+
+/**
+ * Mehrere Zahlungen am selben Tag beim selben Empfänger (z. B. Straßenreinigung für zwei Grundstücke):
+ * nach Nummern aufteilen, die bei mehreren Zahlungen wiederkehren, aber nicht bei allen.
+ * Ergebnis: [{ ref, list }] oder null, wenn sich nichts sinnvoll trennen lässt.
+ */
+function splitByReference(list) {
+  const dates = new Set();
+  if (!list.some((p) => (dates.has(p.date) ? true : (dates.add(p.date), false)))) return null;
+  const tokens = list.map(refTokens);
+  const freq = new Map();
+  for (const ts of tokens) for (const t of ts) freq.set(t, (freq.get(t) || 0) + 1);
+  const stable = (t) => freq.get(t) >= 2 && freq.get(t) < list.length;
+  const parts = new Map();
+  list.forEach((p, i) => {
+    const ref = tokens[i].filter(stable).sort((a, b) => freq.get(b) - freq.get(a))[0] || '';
+    if (!parts.has(ref)) parts.set(ref, []);
+    parts.get(ref).push(p);
+  });
+  const named = [...parts].filter(([ref]) => ref);
+  if (!named.length || parts.size < 2) return null;
+  return [...parts].map(([ref, l]) => ({ ref: ref || null, list: l }));
+}
+
 export function displayName(counterparty, purpose) {
   const raw = (counterparty ? counterparty : purpose) || 'Unbekannt';
   const cleaned = raw.replace(/\d/g, '').replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, '');
@@ -54,13 +92,20 @@ export function detect(payments, now = today()) {
     if (!groups.has(key)) groups.set(key, { base, plate, list: [] });
     groups.get(key).list.push(p);
   }
+  // Gleicher Empfänger, mehrere Verträge mit eigener Nummer (Zahlungen am selben Tag): je Nummer eine Reihe
+  for (const [key, g] of [...groups]) {
+    const parts = splitByReference(g.list);
+    if (!parts) continue;
+    groups.delete(key);
+    for (const { ref, list } of parts) groups.set(ref ? `${key} #${ref}` : key, { ...g, ref, list });
+  }
 
   const contracts = [];
   const queue = [...groups].map(([key, g]) => ({ key, ...g, split: false }));
   while (queue.length) {
-    const { key, base, plate, list: group, split, band } = queue.shift();
+    const { key, base, plate, ref, list: group, split, band } = queue.shift();
     const found = evaluate(key, group, now);
-    if (found) { contracts.push({ ...found, baseKey: base, plate: plate || null, band: band || null }); continue; }
+    if (found) { contracts.push({ ...found, baseKey: base, plate: plate || null, ref: ref || null, band: band || null }); continue; }
     // Mehrere Verträge beim selben Empfänger ohne Unterscheidungsmerkmal (z. B. Kfz-Steuer für drei Autos):
     // nach Betrag aufteilen und jede Gruppe einzeln prüfen
     if (split || group.length < 4) continue;
@@ -68,7 +113,7 @@ export function detect(payments, now = today()) {
       if (cluster.length === group.length) break;
       const amounts = cluster.map((p) => Math.abs(p.amount));
       const lo = Math.min(...amounts); const hi = Math.max(...amounts);
-      queue.push({ key: `${key} ~${Math.round(median(amounts))}`, base, plate, list: cluster, split: true, band: [lo * 0.9, hi * 1.1] });
+      queue.push({ key: `${key} ~${Math.round(median(amounts))}`, base, plate, ref, list: cluster, split: true, band: [lo * 0.9, hi * 1.1] });
     }
   }
   return contracts.sort((a, b) => b.monthlyCost - a.monthlyCost);
@@ -91,6 +136,7 @@ export function inSeries(t, d) {
   if (normalizedKey(t.counterparty, t.purpose) !== (d.baseKey || d.key)) return false;
   const plate = findPlate([t.counterparty, t.purpose].filter(Boolean).join(' '));
   if (d.plate ? plateKey(plate) !== plateKey(d.plate) : !!plate && d.baseKey && d.baseKey !== d.key && !d.band) return false;
+  if (d.ref && !refTokens(t).includes(d.ref)) return false;
   if (d.band) { const a = Math.abs(t.amount); if (a < d.band[0] || a > d.band[1]) return false; }
   return true;
 }
