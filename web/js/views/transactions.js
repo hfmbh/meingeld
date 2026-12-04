@@ -1,5 +1,5 @@
 import { html, useEffect, useRef, useState } from '../lib.js';
-import { Amount, CategoryIcon, Empty, Labeled, Page, Row, Section, Segmented, Select, Sheet, TextInput, AmountInput, DateInput, Toggle } from '../components.js';
+import { Amount, CategoryIcon, ProgressBar, Empty, Labeled, Page, Row, Section, Segmented, Select, Sheet, TextInput, AmountInput, DateInput, Toggle } from '../components.js';
 import { CATEGORIES, category } from '../logic/categories.js';
 import { categorize } from '../logic/categorizer.js';
 import { displayName } from '../logic/detector.js';
@@ -13,6 +13,7 @@ import { addDays, addMonths, euro, fmtDate, fmtDay, fmtMonth, monthKey, round2, 
 import { ContractEditor, ContractPicker } from './contracts.js';
 import { ReceiptCaptureButton, ReceiptRow } from './receipts.js';
 import { PlanSummaryRow, monthPlan } from './planned.js';
+import { budgetInput } from './forecast.js';
 import { DuplicatesRow, visiblePairs } from './duplicates.js';
 import { AccountSwitch, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 
@@ -44,6 +45,21 @@ function PlannedRow({ item }) {
         <span class="tx-sub ellipsis">${item.kind === 'contract' ? html`<span class="tx-chip">Vertrag</span>` : html`<span class="tx-chip">geplant</span>`}${category(item.category).name}</span>
       </span>
       <${ListAmount} value=${item.amount} />
+    <//>`;
+}
+
+/** Budget des Monats: was noch ausgegeben werden darf, mit Balken */
+function BudgetRow({ b }) {
+  const over = b.spent > b.limit;
+  return html`
+    <${Row} href="#/budgets" chevron=${false} className="tx-row tx-future tx-budget">
+      <${CategoryIcon} id=${b.category} size=${40} />
+      <span class="grow ellipsis">
+        <span class="ellipsis tx-title">${category(b.category).name}</span>
+        <span class=${`tx-sub ${over ? 'negative' : 'positive'}`}>${over ? `${euro(b.spent - b.limit)} überzogen` : `${euro(b.left)} verfügbar`}</span>
+        <${ProgressBar} ratio=${b.limit ? b.spent / b.limit : 1} color=${over ? 'var(--red)' : 'var(--green)'} />
+      </span>
+      <span class="tx-amount">${euro(-b.left)}</span>
     <//>`;
 }
 
@@ -88,12 +104,17 @@ export function TransactionsList({ params }) {
       .filter((i) => i.status === 'open' && i.date >= now && !i.payment)
     : [];
 
+  // Budgets: der Rest des Monats steht unter „Morgen“ und zählt zum Kontostand der Zukunft
+  const budgetDay = addDays(now, 1);
+  const budgets = showPlanned && budgetDay.slice(0, 7) === now.slice(0, 7) ? budgetInput(now, accountId).list : [];
+
   // Kontostand am Ende jedes Tages (aus allen Umsätzen, auch wenn gefiltert wird); Zukunft mit den geplanten Zahlungen
   const current = round2(sum(selectedAccounts(accountId).filter(Boolean).map(balance)));
   const change = new Map();
   const addChange = (day, x) => change.set(day, (change.get(day) || 0) + x);
   for (const t of all) addChange(t.date, t.amount);
   for (const i of planned) addChange(i.date, i.amount);
+  for (const b of budgets) if (b.left > 0) addChange(budgetDay, -b.left);
   const base = round2(current - sum(all.filter((t) => t.date > now).map((t) => t.amount))); // Stand am Ende von heute
   const endOfDay = new Map();
   const daysSorted = [...change.keys()].sort();
@@ -113,6 +134,11 @@ export function TransactionsList({ params }) {
     const d = days.get(i.date) || { day: i.date, items: [], planned: [] };
     d.planned.push(i);
     days.set(i.date, d);
+  }
+  if (budgets.length) {
+    const d = days.get(budgetDay) || { day: budgetDay, items: [], planned: [] };
+    d.budgets = budgets;
+    days.set(budgetDay, d);
   }
   const groups = [...days.values()].sort((a, b) => (oldestFirst ? (a.day < b.day ? -1 : 1) : (a.day < b.day ? 1 : -1)));
 
@@ -134,7 +160,7 @@ export function TransactionsList({ params }) {
   }, [groups.length, oldestFirst]);
   // Beim Öffnen bei „Heute“ beginnen – geplante Zahlungen stehen darüber (nach oben scrollen)
   useEffect(() => {
-    if (oldestFirst || !planned.length) return;
+    if (oldestFirst || (!planned.length && !budgets.length)) return;
     const el = [...(listRef.current?.querySelectorAll('[data-day]') || [])].find((x) => x.dataset.day <= now);
     const nav = document.querySelector('.nav');
     if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - (nav?.getBoundingClientRect().height || 0));
@@ -164,12 +190,13 @@ export function TransactionsList({ params }) {
       ${month && html`<div class="filter-note">${fmtMonth(month)} · <button class="link small" onClick=${() => setMonth(null)}>alle Monate</button></div>`}
       ${!q && !cat && !month && visiblePairs().length > 0 && html`<${Section}><${DuplicatesRow} /><//>`}
       ${!q && !cat && !month && html`<${PlanSummaryRow} />`}
-      ${!list.length && !planned.length && html`<${Empty} icon="🗂️" title=${q ? 'Keine Treffer' : 'Keine Umsätze'}
+      ${!list.length && !planned.length && !budgets.length && html`<${Empty} icon="🗂️" title=${q ? 'Keine Treffer' : 'Keine Umsätze'}
         text=${q ? '' : 'Importiere eine CSV-Datei unter „Konten“ oder tippe auf ＋, um einen Umsatz einzutragen.'} />`}
       <div class="tx-list" ref=${listRef}>
         ${groups.map((d) => html`
           <div class=${`tx-day ${d.day > now ? 'future' : ''}`} data-day=${d.day}>
             <div class="tx-day-head"><span>${dayLabel(d.day, now)}</span>${d.items.length > 1 ? html`<span class="num">${euro(sum(d.items.map((t) => t.amount)))}</span>` : ''}</div>
+            ${(d.budgets || []).map((b) => html`<${BudgetRow} b=${b} />`)}
             ${d.planned.map((i) => html`<${PlannedRow} item=${i} />`)}
             ${d.items.map((t) => html`<${TransactionRow} t=${t} />`)}
           </div>`)}
