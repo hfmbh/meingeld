@@ -118,6 +118,7 @@ export async function init() {
     state[name] = await getAll(name);
   }
   state.settings = Object.fromEntries((await getAll('settings')).map((s) => [s.key, s.value]));
+  recategorizeUnknown();
   state.ready = true;
   // Browser bitten, die Daten nicht automatisch zu löschen
   try { if (navigator.storage?.persist) state.persisted = await navigator.storage.persist(); } catch { /* egal */ }
@@ -417,6 +418,22 @@ export function mergeDuplicate({ keep, drop }) {
   persist({ transactions: [keep], receipts });
   remove({ transactions: [drop.id] });
   notify();
+}
+
+/**
+ * Umsätze, die noch unter „Sonstiges“ stehen und nicht von Hand eingeordnet wurden, mit der aktuellen
+ * Erkennung neu einordnen (z. B. nach einem Update mit weiteren Geschäften). Andere Kategorien bleiben.
+ */
+export function recategorizeUnknown() {
+  const rules = learnedRules();
+  const changed = [];
+  for (const t of state.transactions) {
+    if (t.categoryManual || !['sonstiges', 'sonstigeEinnahmen'].includes(t.category)) continue;
+    const c = categorize(t.counterparty, t.purpose, t.amount, rules);
+    if (c !== t.category) { t.category = c; changed.push(t); }
+  }
+  if (changed.length) persist({ transactions: changed });
+  return changed.length;
 }
 
 /** Kategorie für einen Empfänger merken und auf alle nicht manuell gesetzten Umsätze anwenden. */
