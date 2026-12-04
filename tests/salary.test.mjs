@@ -253,3 +253,13 @@ test('Rufbereitschaft standardmäßig 06:00 bis 06:00, Arbeit am nächsten Morge
   const wedFree = { ...wed, next: { date: '2027-02-04', kind: 'frei' } };
   assert.equal(standbyLines(wedFree, p).find((l) => l.key === 'bereitMoSa').hours, 16.75);
 });
+
+test('Tagesgrenze 06:00 wie bei ATOSS: Einsatz vor 6 Uhr zählt zum nächsten Kalendermorgen', () => {
+  const p = normalizeProfile({ ...profile, stundenBasis: 40, ecklohn: 20, bereitschaft: { moSa: 2, saAb22: 3, so: 4 } });
+  // Samstag eingetragen, Einsatz 02:00–04:00 → Sonntagmorgen: Sonntagszuschlag, keine Bereitschaft in der Zeit
+  const sat = { date: '2027-02-06', weekday: 6, kind: 'frei', planned: 'frei', bereitschaft: { from: '06:00', to: '06:00' }, overtime: [{ from: '02:00', to: '04:00' }], next: { date: '2027-02-07', kind: 'frei' } };
+  const ls = dayExtraLines(sat, p);
+  assert.equal(ls.find((l) => l.key === 'maSonntag').hours, 2);
+  const bs = ls.filter((l) => l.key.startsWith('bereit'));
+  assert.equal(round2(bs.reduce((a, l) => a + l.hours, 0)), 22);
+});

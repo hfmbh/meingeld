@@ -244,6 +244,10 @@ const endPlus = (hhmm, hours) => {
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 };
 
+/** Tagesgrenze wie in der Zeiterfassung (ATOSS): eine Zeit vor 06:00 gehört zum Vortag */
+export const TAGESGRENZE = '06:00';
+export const vortagsZeit = (hhmm) => minutes(hhmm) < minutes(TAGESGRENZE);
+
 /** Mehrarbeit: Grundvergütung je Stunde und Zuschläge (Feiertag, Sonntag, Nacht, sonst tagPct) */
 export function overtimeLines(date, start, end, pauseMin, profile, alreadyToday = 0) {
   const h = bandHours(date, start, end, pauseMin, profile.state || 'NW', profile.heiligabendAb || '14:00');
@@ -291,7 +295,8 @@ export function dayExtraLines(day, profile) {
   }
   if (!['urlaub', 'krank', 'krankOhneAu'].includes(day.kind)) {
     for (const b of overtimeBlocks(day, profile)) {
-      const ls = overtimeLines(day.date, b.from, b.to, b.pauseMin || 0, profile, already);
+      // wie bei ATOSS: Zeiten vor 06:00 gehören zum Vortag, liegen also am nächsten Kalendermorgen
+      const ls = overtimeLines(vortagsZeit(b.from) ? addDays(day.date, 1) : day.date, b.from, b.to, b.pauseMin || 0, profile, already);
       lines.push(...ls);
       already += tagHours(ls);
     }
@@ -339,7 +344,10 @@ function busyOf(day, profile) {
   let pause = 0;
   if (day.kind === 'schicht' || day.kind === 'taf') { const sh = shiftOfDay(day, profile); busy.push(range(sh.start, sh.end)); pause += sh.pauseMin || 0; }
   if (day.kind === 'mehrarbeit') { busy.push(range(day.from || profile.rhythm.shift.start, day.to || profile.rhythm.shift.end)); pause += day.pauseMin ?? profile.rhythm.shift.pauseMin ?? 0; }
-  for (const o of overtimeBlocks(day, profile)) busy.push(range(o.from, o.to));
+  for (const o of overtimeBlocks(day, profile)) {
+    const [a, z] = range(o.from, o.to);
+    busy.push(vortagsZeit(o.from) ? [a + 1440, z + 1440] : [a, z]);
+  }
   return { busy, pause };
 }
 
