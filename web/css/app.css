@@ -726,6 +726,7 @@ a.hero:active { transform: scale(0.98); }
 .salary-day.mehrarbeit, .salary-day.extra { background: color-mix(in srgb, var(--accent-2) 24%, transparent); border-color: var(--accent-2); }
 .salary-day.urlaub, .salary-day.mak { background: color-mix(in srgb, var(--green) 20%, transparent); border-color: var(--green); }
 .salary-day.krank, .salary-day.krankOhneAu { background: color-mix(in srgb, var(--orange) 20%, transparent); border-color: var(--orange); }
+.salary-day.taf { background: color-mix(in srgb, var(--accent-1) 14%, transparent); border-color: var(--accent-1); border-style: dotted; }
 .salary-day.holiday span { color: var(--red); font-weight: 700; }
 .salary-day.changed { border-style: dashed; border-width: 2px; }
 /* Tagesfenster im Gehaltsrechner: Auswahl in zwei Reihen statt abgeschnitten */

@@ -220,3 +220,24 @@ test('Wegepauschale erscheint im Monat', () => {
   const r = calcMonth('2027-02', p, { days: { '2027-02-03': { kind: 'schicht', bereitschaft: { from: '00:00', to: '24:00' }, bereitschaftWoche: true } } });
   assert.equal(r.lines.find((l) => l.key === 'wegepauschale').amount, 35);
 });
+
+test('TAF: nur Zuschläge, keine Grundvergütung', () => {
+  const days = monthDays('2027-01', profile, {});
+  const freeSunday = days.find((d) => d.planned === 'frei' && d.weekday === 0 && !d.holiday).date;
+  const freeWeekday = days.find((d) => d.planned === 'frei' && d.weekday >= 1 && d.weekday <= 5 && !d.holiday).date;
+  const base = calcMonth('2027-01', profile);
+  // werktags: nur der Nachtzuschlag für 05:30–06:00 (wie bei jeder Frühschicht), sonst kein Unterschied
+  const wt = calcMonth('2027-01', profile, { days: { [freeWeekday]: { kind: 'taf' } } });
+  assert.equal(round2(wt.brutto - base.brutto), round2(0.5 * 15 * 0.2));
+  // tagsüber ganz ohne Zuschlag
+  const tag = calcMonth('2027-01', profile, { days: { [freeWeekday]: { kind: 'taf', from: '06:00', to: '14:00', pauseMin: 30 } } });
+  assert.equal(tag.brutto, base.brutto);
+  assert.equal(wt.tafDays, 1);
+  // sonntags: nur der Sonntagszuschlag (70 % von 30 € × 7,75 Std.), keine Mehrarbeit
+  const so = calcMonth('2027-01', profile, { days: { [freeSunday]: { kind: 'taf' } } });
+  assert.equal(round2(so.brutto - base.brutto), round2(7.75 * 21)); // Frühschicht sonntags: nur der D-Zuschlag
+  assert.ok(!so.lines.some((l) => l.key.startsWith('ma')));
+  assert.ok(so.lines.some((l) => l.taf && l.key === 'sonntag'));
+});
+
+const round2 = (x) => Math.round(x * 100) / 100;

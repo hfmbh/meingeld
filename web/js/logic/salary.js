@@ -91,7 +91,11 @@ export const DAY_KINDS = {
   krankOhneAu: 'Krank ohne AU',
   mak: 'Freizeit aus dem Mehrarbeitskonto (MAK)',
   mehrarbeit: 'Mehrarbeit',
+  taf: 'Tarifausgleichsschicht (TAF)',
 };
+
+/** Tarifausgleichsschichten pro Jahr (Standard laut Tarif) */
+export const TAF_PRO_JAHR = 5;
 
 /** Eintrag eines Tages vereinheitlichen: früher nur die Art als Text, jetzt { kind, from, to, pauseMin, extraHours, bereitschaft } */
 export function dayEntry(value) {
@@ -271,7 +275,7 @@ export function overtimeLines(date, start, end, pauseMin, profile, alreadyToday 
 }
 
 /** Schichtzeiten eines Arbeitstags: getauscht (from/to) oder laut Rhythmus */
-export const shiftOfDay = (day, profile) => (day.kind === 'schicht' && day.from && day.to
+export const shiftOfDay = (day, profile) => ((day.kind === 'schicht' || day.kind === 'taf') && day.from && day.to
   ? { start: day.from, end: day.to, pauseMin: day.pauseMin ?? profile.rhythm.shift.pauseMin } : profile.rhythm.shift);
 
 /** Zeilen eines Tages außer den Zuschlägen der Regelschicht: Mehrarbeit, Verlängerung, Bereitschaft, Urlaub/Krankheit */
@@ -343,7 +347,7 @@ export function standbyLines(day, profile) {
   // Arbeitszeiten des Tages (Minuten ab 0 Uhr dieses Tages)
   const busy = [];
   let pause = 0;
-  if (day.kind === 'schicht') { const sh = shiftOfDay(day, profile); busy.push(range(sh.start, sh.end)); pause += sh.pauseMin || 0; }
+  if (day.kind === 'schicht' || day.kind === 'taf') { const sh = shiftOfDay(day, profile); busy.push(range(sh.start, sh.end)); pause += sh.pauseMin || 0; }
   if (day.kind === 'mehrarbeit') { busy.push(range(day.from || profile.rhythm.shift.start, day.to || profile.rhythm.shift.end)); pause += day.pauseMin ?? profile.rhythm.shift.pauseMin ?? 0; }
   for (const o of overtimeBlocks(day, profile)) busy.push(range(o.from, o.to));
   const [s0, e0] = range(bs.from || '00:00', bs.to || '24:00');
@@ -411,13 +415,17 @@ export function payday(key, profile) {
  */
 export function calcMonth(key, profile, month = {}) {
   const days = monthDays(key, profile, month.days || {});
-  const worked = days.filter((d) => d.kind === 'schicht' || d.kind === 'mehrarbeit');
+  const worked = days.filter((d) => d.kind === 'schicht' || d.kind === 'mehrarbeit' || d.kind === 'taf');
+  // TAF (Tarifausgleichsschicht): Arbeit an einem freien Tag ohne Grundvergütung (ist im Monatsgehalt enthalten),
+  // aber mit den Zuschlägen der Schicht (Samstag, Sonntag, Feiertag, Nacht …)
+  const tafDays = days.filter((d) => d.kind === 'taf');
 
   const lines = [];
   for (const f of profile.fixed || []) {
     if (f.amount) lines.push({ key: 'fix', name: f.name, amount: round2(f.amount), stfrei: 0, svfrei: 0 });
   }
   lines.push(...group(days.filter((d) => d.kind === 'schicht').flatMap((d) => shiftPremiums(d, profile, shiftOfDay(d, profile)))));
+  lines.push(...group(tafDays.flatMap((d) => shiftPremiums(d, profile, shiftOfDay(d, profile)))).map((l) => ({ ...l, name: `${l.name} (TAF)`, taf: true })));
   const dayLines = days.flatMap((d) => dayExtraLines(d, profile));
   const grouped = group(dayLines);
   // Grundvergütung der Mehrarbeit nur bis zur Grenze pro Monat (Standard 16 Std.) ausgezahlt,
@@ -499,7 +507,7 @@ export function calcMonth(key, profile, month = {}) {
     key, days, lines, brutto, laufend, sonstig, stfrei, svfrei, steuerBrutto: round2(steuerLaufend + sonstig), svBrutto: round2(svLaufend + sonstig),
     lst, soli, kist, rv, av, kv, pv, kvGesamt, pvGesamt, kvAg, pvAg, kvFreiwillig: !!sv.freiwillig,
     netto, abzuege, auszahlung, payday: payday(key, profile),
-    replacedExtras, kontoHours, kontoValue: round2(kontoHours * profile.stundenBasis), makHours, makDays: makDays.length,
+    tafDays: tafDays.length, replacedExtras, kontoHours, kontoValue: round2(kontoHours * profile.stundenBasis), makHours, makDays: makDays.length,
     kontoChange: round2(kontoHours - makHours), shifts: worked.length, overtimeHours: round2(sum(dayLines.filter((l) => l.key === 'maGrund').map((l) => l.hours))),
     absentDays: days.filter((d) => d.planned === 'schicht' && ['urlaub', 'krank', 'krankOhneAu'].includes(d.kind)).length, sundays: worked.filter((d) => d.weekday === 0 && !d.holiday).length,
     saturdays: worked.filter((d) => d.weekday === 6 && !d.holiday).length, holidaysWorked: worked.filter((d) => d.holiday || premiumDay(d.date)).length,
