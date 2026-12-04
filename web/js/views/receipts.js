@@ -82,7 +82,7 @@ export function ReceiptsList({ params }) {
   }
 
   return html`
-    <${Page} title="Belege" actions=${html`<button class="icon-btn" aria-label="Beleg hinzufügen" onClick=${() => startCapture()}>＋</button>`}>
+    <${Page} title="Belege" backTo="vertraege" backLabel="Verträge" actions=${html`<button class="icon-btn" aria-label="Beleg hinzufügen" onClick=${() => startCapture()}>＋</button>`}>
       ${!state.receipts.length ? html`
         <${Empty} icon="🧾" title="Noch keine Belege"
           text="Fotografiere Rechnungen, Abrechnungen oder Verträge. Die App liest Betrag, Datum und Nummern aus und ordnet den Beleg automatisch dem passenden Vertrag und der Zahlung zu.">
