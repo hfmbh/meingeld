@@ -32,6 +32,12 @@ test('Tilgungsplan statt fester Rate', () => {
   assert.deepEqual(items.map((o) => [o.date, o.amount]), [['2027-02-05', -100], ['2027-03-05', -37.5]]);
 });
 
+test('Erwartetes Gehalt mit Zahlungsplan ist eine Einnahme', () => {
+  const salary = { key: 'g', name: 'Gehalt', amount: 3000, interval: 'monthly', category: 'gehalt', source: 'contract',
+    schedule: [{ date: '2027-01-29', payment: 3100 }, { date: '2027-02-26', payment: 2950 }] };
+  assert.deepEqual(occurrences([salary], NOW, '2027-12-31').map((o) => [o.date, o.amount]), [['2027-01-29', 3100], ['2027-02-26', 2950]]);
+});
+
 test('Kontostand-Verlauf, tiefster Stand und frei bis zum Gehalt', () => {
   const f = forecast({ balance: 1000, series, now: NOW, to: '2027-02-28', daily: 10 });
   assert.equal(f.income, 5000);

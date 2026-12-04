@@ -1,0 +1,311 @@
+// Gehaltsrechner: berechnet das Gehalt eines Monats aus dem Schichtrhythmus und dem Gehaltsprofil
+// und überträgt es als erwartetes Gehalt (Vertrag „Gehalt“ mit Zahlungsplan) in QuantumCash.
+// Das Gehaltsprofil liegt nur auf dem Gerät (Einstellung "salaryProfile"), Anpassungen pro Monat in "salaryMonths".
+
+import { html, useState } from '../lib.js';
+import { AmountInput, Labeled, Page, Row, Section, Select, Sheet, TextInput, Toggle } from '../components.js';
+import { DAY_KINDS, DEFAULT_PROFILE, calcMonth, normalizeProfile, profileComplete } from '../logic/salary.js';
+import { contractById, saveContract, setSetting, setting, state } from '../store.js';
+import { chooseAction, link, openSheet, toast } from '../ui.js';
+import { addMonths, euro, fmtDate, fmtMonth, monthKey, round2, today } from '../util.js';
+
+export const SALARY_CONTRACT_ID = 'gehaltsrechner';
+const WEEKDAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+
+export const salaryProfile = () => {
+  const p = setting('salaryProfile', null);
+  return p ? normalizeProfile(p) : null;
+};
+const monthsSetting = () => setting('salaryMonths', {});
+const monthOverrides = (key) => monthsSetting()[key] || {};
+function setMonthOverrides(key, patch) {
+  const all = { ...monthsSetting() };
+  const next = { ...(all[key] || {}), ...patch };
+  all[key] = next;
+  setSetting('salaryMonths', all);
+}
+
+/** Gehalt eines Monats mit den gespeicherten Anpassungen */
+export const salaryFor = (key, profile = salaryProfile()) => (profile && profileComplete(profile) ? calcMonth(key, profile, monthOverrides(key)) : null);
+
+// ---------- Übertragen ----------
+
+/** Erwartetes Gehalt als Vertrag mit Zahlungsplan anlegen bzw. aktualisieren (2 Monate zurück, 12 voraus) */
+export async function transferSalary(profile, fromKey = monthKey(today())) {
+  const existing = contractById(SALARY_CONTRACT_ID);
+  let accountId = existing?.accountId || profile.accountId || null;
+  if (!accountId && state.accounts.length > 1) {
+    accountId = await chooseAction('Auf welches Konto kommt das Gehalt?', state.accounts.map((a) => ({ label: a.name, value: a.id })));
+    if (!accountId) return null;
+  } else if (!accountId && state.accounts.length === 1) accountId = state.accounts[0].id;
+
+  const keys = Array.from({ length: 15 }, (_, i) => monthKey(addMonths(`${fromKey}-01`, i - 2)));
+  const schedule = keys.map((k) => {
+    const r = calcMonth(k, profile, monthOverrides(k));
+    return { date: r.payday, payment: r.auszahlung, gross: r.brutto, net: r.netto };
+  });
+  const current = schedule[2];
+  const data = {
+    name: 'Gehalt', provider: profile.employer || null, category: 'gehalt', interval: 'monthly',
+    amount: current.payment, schedule, keywords: profile.employer || null, accountId,
+    startDate: null, minimumTermMonths: 0, renewalMonths: 1, noticePeriodMonths: 0, endDate: null, cancelled: false,
+    note: `Erwartetes Gehalt aus dem Gehaltsrechner (übertragen am ${fmtDate(today())})`, salaryCalculator: true,
+  };
+  const c = saveContract(data, existing || { id: SALARY_CONTRACT_ID, createdAt: new Date().toISOString() });
+  setSetting('salaryTransferredAt', new Date().toISOString());
+  return { contract: c, current };
+}
+
+// ---------- Ansicht ----------
+
+const NEXT_KIND = { schicht: 'urlaub', urlaub: 'krank', krank: 'frei', frei: 'extra', extra: 'schicht' };
+
+function Calendar({ result, onToggle }) {
+  const first = result.days[0].weekday;
+  const offset = (first + 6) % 7; // Montag zuerst
+  return html`
+    <div class="salary-cal">
+      ${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d) => html`<div class="salary-cal-head">${d}</div>`)}
+      ${Array.from({ length: offset }, () => html`<div></div>`)}
+      ${result.days.map((d) => html`
+        <button type="button" class="salary-day ${d.kind} ${d.holiday ? 'holiday' : ''} ${d.kind !== d.planned ? 'changed' : ''}"
+          title=${`${WEEKDAYS[d.weekday]} ${fmtDate(d.date)}: ${DAY_KINDS[d.kind]}${d.holiday ? ` · ${d.holiday}` : ''}`}
+          onClick=${() => onToggle(d)}>
+          <span>${Number(d.date.slice(8))}</span>
+          <small>${d.kind === 'schicht' ? 'FS' : d.kind === 'frei' ? '' : d.kind === 'urlaub' ? 'U' : d.kind === 'krank' ? 'K' : '+FS'}</small>
+        </button>`)}
+    </div>`;
+}
+
+const hoursText = (l) => (l.hours ? `${String(l.hours).replace('.', ',')} Std. × ${euro(l.rate)}` : '');
+
+export function Salary() {
+  const profile = salaryProfile();
+  const [key, setKey] = useState(monthKey(today()));
+  const [details, setDetails] = useState(false);
+
+  if (!profile || !profileComplete(profile)) return html`<${SalarySetup} profile=${profile} />`;
+  const r = calcMonth(key, profile, monthOverrides(key));
+  const overrides = monthOverrides(key);
+  const contract = contractById(SALARY_CONTRACT_ID);
+  const transferred = contract?.schedule?.find((s) => s.date === r.payday);
+  const outdated = transferred && Math.abs(transferred.payment - r.auszahlung) >= 0.01;
+
+  const toggleDay = (d) => {
+    const next = NEXT_KIND[d.kind];
+    const days = { ...(overrides.days || {}) };
+    if (next === d.planned) delete days[d.date]; else days[d.date] = next;
+    setMonthOverrides(key, { days });
+  };
+  const setExtra = (i, value) => setMonthOverrides(key, { extras: { ...(overrides.extras || {}), [i]: value ?? 0 } });
+
+  const transfer = async () => {
+    const res = await transferSalary(profile, monthKey(today()));
+    if (res) toast(`Übertragen: ${euro(res.current.payment)} am ${fmtDate(res.current.date)} als erwartetes Gehalt`);
+  };
+
+  return html`
+    <${Page} title="Gehalt" backTo="" backLabel="Übersicht"
+      actions=${html`<button class="link" onClick=${() => openSheet(SalaryProfileEditor, { profile })}>Profil</button>`}>
+      <${Section}>
+        <div class="row month-picker">
+          <button type="button" class="link" aria-label="Vorheriger Monat" onClick=${() => setKey(monthKey(addMonths(`${key}-01`, -1)))}>‹</button>
+          <strong>${fmtMonth(key)}</strong>
+          <button type="button" class="link" aria-label="Nächster Monat" onClick=${() => setKey(monthKey(addMonths(`${key}-01`, 1)))}>›</button>
+        </div>
+        <div class="row tiles">
+          <div class="tile"><span class="muted small">Auszahlung</span><b class="positive">${euro(r.auszahlung)}</b></div>
+          <div class="tile"><span class="muted small">Netto</span><b>${euro(r.netto)}</b></div>
+          <div class="tile"><span class="muted small">Brutto</span><b>${euro(r.brutto)}</b></div>
+        </div>
+        <${Labeled} label="Erwartet am" value=${fmtDate(r.payday)} />
+        <${Labeled} label="Schichten" value=${`${r.shifts} · davon ${r.saturdays} Sa, ${r.sundays} So, ${r.holidaysWorked} Feiertag${r.holidaysWorked === 1 ? '' : 'e'}`} />
+        <${Row} onClick=${transfer} chevron=${false}>
+          <span class="grow link-text strong">${contract ? 'Erneut an QuantumCash übertragen' : 'An QuantumCash übertragen'}</span>
+        <//>
+      <//>
+      ${contract && html`<p class="section-footer">${outdated
+        ? html`⚠️ Übertragen sind ${euro(transferred.payment)} für diesen Monat – neu übertragen, um die Änderung zu übernehmen.`
+        : html`Das erwartete Gehalt steht im <a href=${link('zahlungsplan')}>Zahlungsplan</a>, in der Vorschau und als Vertrag <a href=${link('vertrag', SALARY_CONTRACT_ID)}>„Gehalt“</a>. Kommt das echte Gehalt aufs Konto, wird es dort zugeordnet.`}</p>`}
+
+      <${Section} header="Schichtplan" footer=${`Tippe auf einen Tag, um ihn zu ändern: Schicht → Urlaub → Krank → Frei → Zusatzschicht. FS = Frühschicht, Feiertage sind rot.${r.days[0].date < profile.rhythm.start ? ` Der Rhythmus beginnt am ${fmtDate(profile.rhythm.start)} – Schichten davor bitte antippen.` : ''}`}>
+        <div class="row"><${Calendar} result=${r} onToggle=${toggleDay} /></div>
+        ${overrides.days && Object.keys(overrides.days).length > 0 && html`
+          <${Row} onClick=${() => setMonthOverrides(key, { days: {} })} chevron=${false}><span class="grow link-text">Änderungen in diesem Monat zurücksetzen</span><//>`}
+      <//>
+
+      <${Section} header="Bezüge">
+        ${r.lines.filter((l) => l.editable === undefined).map((l) => html`
+          <div class="row"><span class="grow">${l.name}${l.hours ? html`<br /><span class="muted small">${hoursText(l)}${l.stfrei ? ` · ${euro(l.stfrei)} steuerfrei` : ''}</span>` : ''}</span><span class="num">${euro(l.amount)}</span></div>`)}
+        ${(profile.extras || []).map((e, i) => html`<${AmountInput} label=${`${e.name} (diesen Monat)`} value=${overrides.extras?.[i] ?? e.amount} onChange=${(v) => setExtra(i, v)} />`)}
+        <div class="row"><b class="grow">Gesamtbrutto</b><b class="num">${euro(r.brutto)}</b></div>
+      <//>
+
+      <${Section} header="Abzüge" footer=${r.sonstig ? `Einmalzahlung ${euro(r.sonstig)} wird als sonstiger Bezug versteuert (Näherung: hochgerechnetes Jahresgehalt).` : null}>
+        <${Labeled} label="Lohnsteuer" value=${`−${euro(r.lst)}`} />
+        ${r.soli > 0 && html`<${Labeled} label="Solidaritätszuschlag" value=${`−${euro(r.soli)}`} />`}
+        ${r.kist > 0 && html`<${Labeled} label="Kirchensteuer" value=${`−${euro(r.kist)}`} />`}
+        <${Labeled} label="Rentenversicherung 9,3 %" value=${`−${euro(r.rv)}`} />
+        <${Labeled} label="Arbeitslosenversicherung 1,3 %" value=${`−${euro(r.av)}`} />
+        ${r.kvFreiwillig ? html`
+          <${Labeled} label="Kranken-/Pflegeversicherung (freiwillig)" value=${`−${euro(r.kvGesamt + r.pvGesamt)}`} />
+          <${Labeled} label="Zuschuss Arbeitgeber KV/PV" value=${`+${euro(r.kvAg + r.pvAg)}`} />` : html`
+          <${Labeled} label="Krankenversicherung" value=${`−${euro(r.kv)}`} />
+          <${Labeled} label="Pflegeversicherung" value=${`−${euro(r.pv)}`} />`}
+        <div class="row"><b class="grow">Netto</b><b class="num">${euro(r.netto)}</b></div>
+        ${r.abzuege.map((a) => html`<${Labeled} label=${a.name} value=${`−${euro(a.amount)}`} />`)}
+        <div class="row"><b class="grow">Auszahlung aufs Konto</b><b class="num positive">${euro(r.auszahlung)}</b></div>
+      <//>
+
+      <${Section}>
+        <${Row} onClick=${() => setDetails(!details)} chevron=${false}><span class="grow link-text">${details ? 'Details ausblenden' : 'Berechnungsgrundlagen anzeigen'}</span><//>
+        ${details && html`
+          <${Labeled} label="Steuerbrutto" value=${euro(r.steuerBrutto)} />
+          <${Labeled} label="SV-Brutto (RV/AV)" value=${euro(r.svBrutto)} />
+          <${Labeled} label="Steuerfreie Zuschläge (§ 3b)" value=${euro(r.stfrei)} />
+          <${Labeled} label="Steuerklasse / Kinderfreibeträge" value=${`${profile.steuer.stkl} / ${String(profile.steuer.zkf).replace('.', ',')}`} />
+          <${Labeled} label="Schicht" value=${`${profile.rhythm.shift.start}–${profile.rhythm.shift.end}, ${profile.rhythm.shift.pauseMin} Min. Pause`} />
+          <${Labeled} label="Rhythmus" value=${`${profile.rhythm.work} Tage Schicht, ${profile.rhythm.off} frei, ab ${fmtDate(profile.rhythm.start)}`} />`}
+      <//>
+    <//>`;
+}
+
+// ---------- Einrichtung ----------
+
+async function importProfileFile(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    const p = data.salaryProfile || data;
+    if (!p || typeof p !== 'object' || !Array.isArray(p.fixed)) throw new Error('kein Gehaltsprofil');
+    setSetting('salaryProfile', normalizeProfile(p));
+    toast('Gehaltsprofil geladen');
+  } catch (e) {
+    toast(`Datei konnte nicht gelesen werden (${e.message})`);
+  }
+}
+
+function ImportButton({ label = 'Gehaltsprofil laden (.json)' }) {
+  return html`
+    <label class="row link-text" style="cursor:pointer">
+      <span class="grow">${label}</span>
+      <input type="file" accept=".json,application/json" hidden onChange=${(e) => { const f = e.target.files?.[0]; if (f) importProfileFile(f); e.target.value = ''; }} />
+    </label>`;
+}
+
+function SalarySetup({ profile }) {
+  return html`
+    <${Page} title="Gehalt" backTo="" backLabel="Übersicht">
+      <${Section} footer="Das Profil enthält Grundgehalt, Zulagen, Zuschlagssätze, Steuerklasse und Krankenkasse. Es bleibt nur auf diesem Gerät.">
+        <div class="row hint"><span class="hint-icon">💼</span><span>Der Gehaltsrechner berechnet dein Gehalt aus deinem Schichtrhythmus und überträgt es als erwartetes Gehalt in QuantumCash.</span></div>
+        <${ImportButton} />
+        <${Row} onClick=${() => openSheet(SalaryProfileEditor, { profile: profile || DEFAULT_PROFILE })}><span class="grow link-text">Selbst eintragen</span><//>
+      <//>
+    <//>`;
+}
+
+// ---------- Profil bearbeiten ----------
+
+function LinesEditor({ title, lines, onChange, withMonth, withFree, footer }) {
+  const set = (i, patch) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  return html`
+    <${Section} header=${title} footer=${footer}>
+      ${lines.map((l, i) => html`
+        <${TextInput} label="Bezeichnung" value=${l.name} onInput=${(v) => set(i, { name: v })} />
+        <${AmountInput} label="Betrag" value=${l.amount} onChange=${(v) => set(i, { amount: v ?? 0 })} />
+        ${withMonth && html`<${Select} label="Monat" value=${String(l.month || 1)} onChange=${(v) => set(i, { month: Number(v) })}
+          options=${Array.from({ length: 12 }, (_, k) => ({ value: String(k + 1), label: fmtMonth(`2026-${String(k + 1).padStart(2, '0')}`).split(' ')[0] }))} />`}
+        ${withFree && html`<${AmountInput} label="davon steuerfrei" value=${l.stfrei || 0} onChange=${(v) => set(i, { stfrei: v ?? 0 })} />`}
+        <${Row} onClick=${() => onChange(lines.filter((_, j) => j !== i))} chevron=${false}><span class="grow danger small">„${l.name || 'Zeile'}“ entfernen</span><//>`)}
+      <${Row} onClick=${() => onChange([...lines, { name: '', amount: 0, ...(withMonth ? { month: 12 } : {}) }])} chevron=${false}><span class="grow link-text">＋ Zeile hinzufügen</span><//>
+    <//>`;
+}
+
+function SalaryProfileEditor({ close, profile }) {
+  const [p, setP] = useState(() => normalizeProfile(JSON.parse(JSON.stringify(profile || DEFAULT_PROFILE))));
+  const set = (patch) => setP((old) => ({ ...old, ...patch }));
+  const sub = (k, patch) => setP((old) => ({ ...old, [k]: { ...old[k], ...patch } }));
+  const shift = (patch) => setP((old) => ({ ...old, rhythm: { ...old.rhythm, shift: { ...old.rhythm.shift, ...patch } } }));
+  const num = (v) => (v === null || v === undefined ? 0 : v);
+
+  const save = () => {
+    setSetting('salaryProfile', p);
+    toast('Gehaltsprofil gesichert');
+    close(true);
+  };
+  const exportProfile = () => {
+    const blob = new Blob([JSON.stringify({ salaryProfile: p }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'gehaltsprofil.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  return html`
+    <${Sheet} title="Gehaltsprofil" close=${close} onSave=${save}>
+      <${Section} header="Arbeitgeber & Auszahlung" footer="Der Arbeitgeber steht im Verwendungszweck der Gehaltszahlung; so wird das echte Gehalt dem erwarteten zugeordnet.">
+        <${TextInput} label="Arbeitgeber" value=${p.employer} onInput=${(v) => set({ employer: v })} />
+        <${Select} label="Auszahlung" value=${String(p.payday)} onChange=${(v) => set({ payday: v === 'last' ? 'last' : Number(v) })}
+          options=${[{ value: 'last', label: 'Letzter Bankarbeitstag' }, ...Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: `am ${i + 1}.` }))]} />
+        <${Select} label="Konto" value=${p.accountId || ''} allowNone noneLabel="Beim Übertragen fragen" onChange=${(v) => set({ accountId: v })}
+          options=${state.accounts.map((a) => ({ value: a.id, label: a.name }))} />
+      <//>
+
+      <${Section} header="Schichtrhythmus" footer="Ab dem ersten Schichttag wiederholt sich der Rhythmus fortlaufend.">
+        <label class="row field"><span class="label">Erster Schichttag</span><input type="date" value=${p.rhythm.start} onInput=${(e) => e.target.value && sub('rhythm', { start: e.target.value })} /></label>
+        <${Select} label="Tage Schicht" value=${String(p.rhythm.work)} onChange=${(v) => sub('rhythm', { work: Number(v) })} options=${Array.from({ length: 14 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))} />
+        <${Select} label="Tage frei" value=${String(p.rhythm.off)} onChange=${(v) => sub('rhythm', { off: Number(v) })} options=${Array.from({ length: 14 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))} />
+        <label class="row field"><span class="label">Schichtbeginn</span><input type="time" value=${p.rhythm.shift.start} onInput=${(e) => e.target.value && shift({ start: e.target.value })} /></label>
+        <label class="row field"><span class="label">Schichtende</span><input type="time" value=${p.rhythm.shift.end} onInput=${(e) => e.target.value && shift({ end: e.target.value })} /></label>
+        <${AmountInput} label="Pause (Minuten)" value=${p.rhythm.shift.pauseMin} onChange=${(v) => shift({ pauseMin: num(v) })} />
+        <${Select} label="Bundesland (Feiertage)" value=${p.state} onChange=${(v) => set({ state: v })}
+          options=${[['NW', 'Nordrhein-Westfalen'], ['BW', 'Baden-Württemberg'], ['BY', 'Bayern'], ['HE', 'Hessen'], ['RP', 'Rheinland-Pfalz'], ['SL', 'Saarland'], ['XX', 'anderes Bundesland']].map(([value, label]) => ({ value, label }))} />
+      <//>
+
+      <${LinesEditor} title="Feste Bezüge pro Monat" lines=${p.fixed} onChange=${(fixed) => set({ fixed })} footer="z. B. Tarifgehalt, Leistungszulage, Erschwerniszulage, VL-Zuschuss" />
+
+      <${Section} header="Zuschläge" footer="Stundenbasis: Grundstundenlohn für die Prozent-Zuschläge. Steuerlicher Grundlohn: für den steuerfreien Anteil nach § 3b EStG (steht auf der Abrechnung).">
+        <${AmountInput} label="Stundenbasis Zuschläge" value=${p.stundenBasis} onChange=${(v) => set({ stundenBasis: num(v) })} />
+        <${AmountInput} label="Steuerlicher Grundlohn/Std." value=${p.steuerGrundlohn} onChange=${(v) => set({ steuerGrundlohn: num(v) })} />
+        <${AmountInput} label="Nachtzuschlag €/Std." value=${p.zuschlaege.nachtProStd} onChange=${(v) => sub('zuschlaege', { nachtProStd: num(v) })} />
+        <${AmountInput} label="Samstagszuschlag €/Std." value=${p.zuschlaege.samstagProStd} onChange=${(v) => sub('zuschlaege', { samstagProStd: num(v) })} />
+        <${AmountInput} label="Samstag-Nacht %" value=${p.zuschlaege.samstagNachtPct} onChange=${(v) => sub('zuschlaege', { samstagNachtPct: num(v) })} />
+        <${AmountInput} label="Sonntag %" value=${p.zuschlaege.sonntagPct} onChange=${(v) => sub('zuschlaege', { sonntagPct: num(v) })} />
+        <${AmountInput} label="Feiertag %" value=${p.zuschlaege.feiertagPct} onChange=${(v) => sub('zuschlaege', { feiertagPct: num(v) })} />
+        <${AmountInput} label="Mehrarbeit % (Zusatzschicht)" value=${p.mehrarbeitPct} onChange=${(v) => set({ mehrarbeitPct: num(v) })} />
+        <${AmountInput} label="Zulage Urlaub/Krank €/Std." value=${p.abwesenheitProStd} onChange=${(v) => set({ abwesenheitProStd: num(v) })} />
+      <//>
+
+      <${LinesEditor} title="Weitere Beträge pro Monat (Durchschnitt)" lines=${p.extras} withFree onChange=${(extras) => set({ extras })}
+        footer="z. B. Mehrarbeit, Bereitschaft. Lässt sich in jedem Monat anpassen." />
+      <${LinesEditor} title="Einmalzahlungen" lines=${p.oneTime} withMonth onChange=${(oneTime) => set({ oneTime })} footer="z. B. Jahressonderzahlung, Urlaubsgeld – jedes Jahr im gewählten Monat." />
+
+      <${Section} header="Steuer">
+        <${Select} label="Steuerklasse" value=${String(p.steuer.stkl)} onChange=${(v) => sub('steuer', { stkl: Number(v) })} options=${[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: String(n) }))} />
+        <${AmountInput} label="Kinderfreibeträge" value=${p.steuer.zkf} onChange=${(v) => sub('steuer', { zkf: num(v) })} />
+        <${Toggle} label="Kirchensteuer" checked=${p.steuer.kirche} onChange=${(v) => sub('steuer', { kirche: v })} />
+      <//>
+
+      <${Section} header="Sozialversicherung">
+        <${Toggle} label="Freiwillig gesetzlich versichert" checked=${p.sv.freiwillig} onChange=${(v) => sub('sv', { freiwillig: v })} />
+        <${AmountInput} label="KV-Zusatzbeitrag %" value=${p.sv.kvz} onChange=${(v) => sub('sv', { kvz: num(v) })} />
+        <${AmountInput} label="Kinder unter 25 (Pflege)" value=${p.sv.pvKinder} onChange=${(v) => sub('sv', { pvKinder: num(v) })} />
+        <${Toggle} label="Kinderlos (Pflege-Zuschlag)" checked=${p.sv.kinderlos} onChange=${(v) => sub('sv', { kinderlos: v })} />
+      <//>
+
+      <${LinesEditor} title="Abzüge vom Netto" lines=${p.abzuege} onChange=${(abzuege) => set({ abzuege })} footer="z. B. vermögenswirksame Leistungen, die direkt an die Bausparkasse gehen." />
+
+      <${Section} footer="Sicherung des Profils als Datei, z. B. für ein zweites Gerät.">
+        <${Row} onClick=${exportProfile} chevron=${false}><span class="grow link-text">Profil als Datei sichern</span><//>
+        <${ImportButton} label="Profil aus Datei laden" />
+      <//>
+    <//>`;
+}
+
+/** Kurzinfo für die Übersicht */
+export function salarySummary() {
+  const profile = salaryProfile();
+  if (!profile || !profileComplete(profile)) return null;
+  const r = calcMonth(monthKey(today()), profile, monthOverrides(monthKey(today())));
+  return { amount: round2(r.auszahlung), date: r.payday };
+}

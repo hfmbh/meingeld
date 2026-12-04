@@ -368,7 +368,7 @@ export function ContractEditor({ close, contract, prefill, paymentIds = [] }) {
       installmentsCount: c.category === 'kredite' && c.installmentsCount ? Number(c.installmentsCount) : null,
       interestRate: c.category === 'kredite' ? c.interestRate ?? null : null,
       finalRateAmount: c.category === 'kredite' ? c.finalRateAmount ?? null : null,
-      schedule: c.category === 'kredite' ? c.schedule ?? null : null,
+      schedule: c.category === 'kredite' || (c.category === 'gehalt' && c.salaryCalculator) ? c.schedule ?? null : null,
       iban: trim(c.iban)?.replace(/\s/g, '').toUpperCase() || null, keywords: trim(c.keywords),
       amount: Math.abs(c.amount || 0), interval: c.interval, startDate: c.startDate || null,
       minimumTermMonths: Number(c.minimumTermMonths), renewalMonths: Number(c.renewalMonths), noticePeriodMonths: Number(c.noticePeriodMonths),

@@ -36,6 +36,14 @@ Nach dem ersten Öffnen funktioniert die App auch offline. Die Texterkennung lä
 - Danach schlägt die App **Vertrag und Zahlung** vor, mit Begründung (z. B. „Vertragsnummer gefunden, gleicher Betrag“). Vor dem Sichern lässt sich alles ändern, und aus einem Beleg kann direkt ein neuer Vertrag angelegt werden.
 - Bei einer Jahresabrechnung lässt sich der neue Abschlag mit einem Tipp in den Vertrag übernehmen.
 
+### Gehaltsrechner
+*Übersicht → Gehaltsrechner*: berechnet das Gehalt eines Monats aus einem festen **Schichtrhythmus** (z. B. 6 Tage Frühschicht, 4 Tage frei).
+- Kalender pro Monat: Schichttage, Wochenenden und Feiertage (je Bundesland) werden automatisch erkannt; Urlaub, Krankheit und Zusatzschichten lassen sich antippen.
+- Brutto mit festen Bezügen, Nacht-, Samstags-, Sonntags- und Feiertagszuschlägen (steuerfreier Anteil nach § 3b EStG), Mehrarbeit, Einmalzahlungen.
+- Netto mit **Lohnsteuer nach dem amtlichen Programmablaufplan 2026**, Soli, Kirchensteuer, Renten-, Arbeitslosen-, Kranken- und Pflegeversicherung (auch freiwillig versichert mit Arbeitgeberzuschuss).
+- **„An QuantumCash übertragen“** legt das erwartete Gehalt als Vertrag „Gehalt“ mit Zahlungsplan an. Es erscheint im Zahlungsplan und in der Vorschau, und das echte Gehalt wird beim Eingang zugeordnet.
+- Die persönlichen Werte (Gehalt, Zulagen, Steuermerkmale) stehen nicht im Code, sondern in einem **Gehaltsprofil**, das nur auf dem Gerät liegt. Es lässt sich als Datei laden und sichern.
+
 ### Nebenkosten
 *Übersicht → Nebenkosten*: Strom, Gas, Fernwärme, Wasser, Müll, Grundsteuer, Hausgeld, Betriebskosten und Rundfunkbeitrag pro Jahr. Du siehst die bezahlten Abschläge, ein Diagramm pro Monat, Abrechnungen mit Nachzahlung oder Guthaben und Nebenkosten-Zahlungen, die noch keinem Vertrag zugeordnet sind.
 

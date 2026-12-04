@@ -1,0 +1,89 @@
+// Tests für den Gehaltsrechner. Nur erfundene Beispieldaten.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { lohnsteuer, tarif2026 } from '../web/js/logic/lohnsteuer.js';
+import { calcMonth, easter, holidays, isShiftDay, monthDays, normalizeProfile, payday, shiftHours } from '../web/js/logic/salary.js';
+
+test('Einkommensteuertarif 2026', () => {
+  assert.equal(tarif2026(12348), 0);
+  assert.equal(tarif2026(12349), 0);
+  assert.equal(tarif2026(20000), 1570);
+  assert.equal(tarif2026(100000), 30864);
+});
+
+test('Lohnsteuer 2026 nach PAP (Monat)', () => {
+  // Steuerklasse 1, 5.000 €, kinderlos, Zusatzbeitrag 2,5 % → 785,83 € (Vergleichswert BMF-Rechner)
+  assert.equal(lohnsteuer({ brutto: 5000, stkl: 1, kvz: 2.5, kinderlos: true }).lst, 785.83);
+  // Steuerklasse 3 mit zwei Kindern: kein Soli
+  const r = lohnsteuer({ brutto: 6000, stkl: 3, zkf: 2, kvz: 2.5, pvKinder: 2 });
+  assert.ok(r.lst > 0 && r.soli === 0);
+  // Sonstiger Bezug wird zusätzlich versteuert
+  assert.ok(lohnsteuer({ brutto: 6000, stkl: 3, kvz: 2.5, sonstig: 5000 }).lstSonstig > 0);
+});
+
+test('Feiertage NRW und Ostern', () => {
+  assert.equal(easter(2027), '2027-03-28');
+  const h = holidays(2027, 'NW');
+  assert.equal(h['2027-03-26'], 'Karfreitag');
+  assert.equal(h['2027-05-27'], 'Fronleichnam');
+  assert.equal(h['2027-11-01'], 'Allerheiligen');
+  assert.equal(holidays(2027, 'XX')['2027-11-01'], undefined);
+});
+
+test('Schichtrhythmus 6 Tage Schicht, 4 frei', () => {
+  const rhythm = { start: '2026-12-09', work: 6, off: 4 };
+  const on = ['2026-12-09', '2026-12-14', '2026-12-19', '2026-12-24', '2026-12-29', '2027-01-03'];
+  const off = ['2026-12-15', '2026-12-18', '2026-12-25', '2026-12-28', '2026-12-08', '2026-12-01'];
+  for (const d of on) assert.ok(isShiftDay(d, rhythm), d);
+  for (const d of off) assert.ok(!isShiftDay(d, rhythm), d);
+  assert.deepEqual(shiftHours({ start: '05:30', end: '13:45', pauseMin: 30 }), { total: 7.75, night: 0.5, day: 7.25 });
+  assert.deepEqual(shiftHours({ start: '22:00', end: '06:00', pauseMin: 30 }), { total: 7.5, night: 8, day: -0.5 });
+});
+
+const profile = normalizeProfile({
+  employer: 'Beispiel GmbH',
+  fixed: [{ name: 'Grundgehalt', amount: 4000 }],
+  stundenBasis: 30, steuerGrundlohn: 30,
+  zuschlaege: { nachtProStd: 3, samstagProStd: 2, samstagNachtPct: 50, sonntagPct: 70, feiertagPct: 100 },
+  abwesenheitProStd: 8,
+  oneTime: [{ name: 'Sonderzahlung', amount: 3000, month: 11 }],
+  steuer: { stkl: 1, zkf: 0 },
+  sv: { kvz: 2.5, pvKinder: 1 },
+  abzuege: [{ name: 'VL', amount: 40 }],
+});
+
+test('Gehalt eines Monats mit Zuschlägen', () => {
+  const r = calcMonth('2027-01', profile);
+  // Januar 2027: Schicht am 1.1. (Feiertag), 3.1. und 23.1. (So), 2.1., 22.1. (Sa) …
+  const days = monthDays('2027-01', profile).filter((d) => d.kind === 'schicht');
+  assert.equal(r.shifts, days.length);
+  const feiertag = r.lines.find((l) => l.key === 'feiertag');
+  assert.equal(feiertag.hours, 7.75);
+  assert.equal(feiertag.amount, 232.5);
+  assert.equal(feiertag.stfrei, 232.5); // bis 125 % steuerfrei
+  const sonntag = r.lines.filter((l) => l.key === 'sonntag');
+  assert.equal(sonntag.reduce((a, l) => a + l.amount, 0), r.sundays * 7.75 * 21);
+  assert.ok(r.netto < r.brutto && r.auszahlung === Math.round((r.netto - 40) * 100) / 100);
+  assert.equal(r.svBrutto, Math.round((r.brutto - r.svfrei) * 100) / 100);
+});
+
+test('Urlaub, Zusatzschicht und Einmalzahlung', () => {
+  const base = calcMonth('2027-02', profile);
+  const shiftDay = base.days.find((d) => d.kind === 'schicht' && d.weekday >= 1 && d.weekday <= 5);
+  const freeDay = base.days.find((d) => d.kind === 'frei');
+  const r = calcMonth('2027-02', profile, { days: { [shiftDay.date]: 'urlaub', [freeDay.date]: 'extra' } });
+  assert.equal(r.shifts, base.shifts);
+  assert.equal(r.lines.find((l) => l.key === 'durchschnitt').amount, 62);
+  assert.equal(r.lines.find((l) => l.key === 'mehrarbeit').amount, round(7.75 * 37.5));
+  const nov = calcMonth('2027-11', profile);
+  assert.equal(nov.sonstig, 3000);
+  assert.ok(nov.lst > calcMonth('2027-10', profile).lst);
+});
+const round = (x) => Math.round(x * 100) / 100;
+
+test('Auszahlungstag: letzter Bankarbeitstag', () => {
+  assert.equal(payday('2027-01', profile), '2027-01-29'); // 31.1. ist Sonntag
+  assert.equal(payday('2026-12', profile), '2026-12-30'); // 31.12. kein Bankarbeitstag
+  assert.equal(payday('2027-03', { ...profile, payday: 15 }), '2027-03-15');
+});
