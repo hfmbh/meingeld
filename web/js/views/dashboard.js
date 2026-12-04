@@ -3,7 +3,7 @@ import { Amount, CategoryIcon, Donut, Empty, Page, Row, Section } from '../compo
 import { category, countsInStatistics } from '../logic/categories.js';
 import { balance, contractActive, contractMonthly, isIncluded, state, upcomingDeadlines, setting } from '../store.js';
 import { link, openSheet } from '../ui.js';
-import { addMonths, daysBetween, euro, fmtDateLong, fmtMonth, fmtRelative, monthKey, sum, today } from '../util.js';
+import { addMonths, daysBetween, euro, fmtDate, fmtDateLong, fmtMonth, fmtRelative, monthKey, sum, today } from '../util.js';
 import { TransactionRow } from './transactions.js';
 import { AccountEditor, ImportSheet, backupDirty, createBackup } from './accounts.js';
 import { loadDemo } from '../demo.js';
@@ -13,6 +13,7 @@ import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, sel
 import { bankConfigured, bankSessions, daysLeft } from '../bank.js';
 import { vehicleCosts, vehicles } from './vehicles.js';
 import { DuplicatesRow, visiblePairs } from './duplicates.js';
+import { salarySummary } from './salary.js';
 
 export function MonthPicker({ month, onChange }) {
   const current = monthKey(today());
@@ -74,6 +75,7 @@ export function Dashboard() {
   const lastBackup = setting('lastBackup');
   const needsBackup = (state.transactions.length || state.receipts.length) && (!lastBackup || backupDirty() || daysBetween(lastBackup, today()) > 30);
   const cars = vehicles();
+  const salary = salarySummary();
   const recent = [...state.transactions].filter((t) => inSelection(t, accountId)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 5);
 
   const [allCategories, setAllCategories] = useState(false);
@@ -126,10 +128,15 @@ export function Dashboard() {
       <//>
 
       <${Section} header="Fixkosten & mehr">
+        <${Row} href="#/gehalt">
+          <span class="row-icon">💼</span>
+          <span class="grow">Gehaltsrechner<br /><span class="muted small">${salary ? `erwartet am ${fmtDate(salary.date)}` : 'Gehalt aus dem Schichtplan berechnen'}</span></span>
+          ${salary && html`<span class="num positive">${euro(salary.amount)}</span>`}
+        <//>
         <${Row} href="#/vertraege">
           <span class="row-icon">📄</span>
           <span class="grow">Verträge<br /><span class="muted small">${active.length} aktiv · pro Monat</span></span>
-          <span class="num">${euro(sum(active.map(contractMonthly)))}</span>
+          <span class="num">${euro(sum(active.filter((c) => !category(c.category).income).map(contractMonthly)))}</span>
         <//>
         ${loans.length > 0 && html`
           <${Row} href="#/vertraege">

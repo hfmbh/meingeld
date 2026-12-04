@@ -23,8 +23,9 @@ export function occurrences(series, from, to) {
   for (const s of series) {
     const base = { key: s.key, name: s.name, category: s.category, contractId: s.contractId || null, source: s.source, interval: s.interval };
     if (s.schedule?.length) {
+      // Vorzeichen aus der Reihe: Raten (Ausgaben) negativ, z. B. erwartetes Gehalt positiv
       for (const r of s.schedule) {
-        if (r.date >= from && r.date <= to) out.push({ ...base, date: r.date, amount: -Math.abs(r.payment ?? s.amount) });
+        if (r.date >= from && r.date <= to) out.push({ ...base, date: r.date, amount: Math.sign(s.amount || -1) * Math.abs(r.payment ?? s.amount) });
       }
       continue;
     }

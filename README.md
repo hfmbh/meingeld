@@ -36,6 +36,14 @@ Nach dem ersten Öffnen funktioniert die App auch offline. Die Texterkennung lä
 - Danach schlägt die App **Vertrag und Zahlung** vor, mit Begründung (z. B. „Vertragsnummer gefunden, gleicher Betrag“). Vor dem Sichern lässt sich alles ändern, und aus einem Beleg kann direkt ein neuer Vertrag angelegt werden.
 - Bei einer Jahresabrechnung lässt sich der neue Abschlag mit einem Tipp in den Vertrag übernehmen.
 
+### Gehaltsrechner
+*Übersicht → Gehaltsrechner*: berechnet das Gehalt eines Monats aus einem festen **Schichtrhythmus** (z. B. 6 Tage Frühschicht, 4 Tage frei).
+- Kalender pro Monat mit den Standardschichten; Wochenenden und Feiertage (je Bundesland) werden erkannt. Antippen eines Tages: Arbeitstage als Urlaub, Krank (mit/ohne AU), mit Mehrarbeit nach Schichtende oder Bereitschaft; freie Tage als Mehrarbeit (Tag/Spät/Nacht oder eigene Zeiten); MAK = Freizeit aus dem Mehrarbeitskonto. Mehrarbeit auch stundenweise (z. B. 18–22 Uhr); Rufbereitschaft nach Uhrzeit (Mo–Sa, Sa ab 22 Uhr, So/Feiertag) mit Wegepauschale je Bereitschaftswoche; Einsätze werden als Mehrarbeit bezahlt und von der Bereitschaft abgezogen.
+- Brutto mit festen Bezügen und Zuschlägen nach der Tarifkarte Stahl NRW (D vom Durchschnittslohn, E vom Ecklohn; Früh/Spät/Nacht, Samstag, Sonntag, Feiertage 100 % bzw. 150 %, steuerfreier Anteil nach § 3b EStG), Mehrarbeit (25 % für die ersten 2 Std. am Tag, danach 50 %; Grundvergütung bis 16 Std. im Monat ausgezahlt, darüber aufs Mehrarbeitskonto), Einmalzahlungen.
+- Netto mit **Lohnsteuer nach dem amtlichen Programmablaufplan 2026**, Soli, Kirchensteuer, Renten-, Arbeitslosen-, Kranken- und Pflegeversicherung (auch freiwillig versichert mit Arbeitgeberzuschuss).
+- **„An QuantumCash übertragen“** legt das erwartete Gehalt als Vertrag „Gehalt“ mit Zahlungsplan an. Es erscheint im Zahlungsplan und in der Vorschau, und das echte Gehalt wird beim Eingang zugeordnet.
+- Die persönlichen Werte (Gehalt, Zulagen, Steuermerkmale) stehen nicht im Code, sondern in einem **Gehaltsprofil**, das nur auf dem Gerät liegt. Es lässt sich als Datei laden und sichern.
+
 ### Nebenkosten
 *Übersicht → Nebenkosten*: Strom, Gas, Fernwärme, Wasser, Müll, Grundsteuer, Hausgeld, Betriebskosten und Rundfunkbeitrag pro Jahr. Du siehst die bezahlten Abschläge, ein Diagramm pro Monat, Abrechnungen mit Nachzahlung oder Guthaben und Nebenkosten-Zahlungen, die noch keinem Vertrag zugeordnet sind.
 

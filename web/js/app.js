@@ -10,12 +10,13 @@ import { AccountDetail, Accounts, Budgets } from './views/accounts.js';
 import { Forecast } from './views/forecast.js';
 import { PaymentPlan } from './views/planned.js';
 import { VehicleDetail, VehiclesList } from './views/vehicles.js';
+import { Salary } from './views/salary.js';
 import { autoSync, handleBankRedirect } from './views/bank.js';
 import { pendingRedirect } from './bank.js';
 import { autoBackup } from './backup-folder.js';
 
 const TABS = [
-  { route: '', label: 'Übersicht', icon: 'M3 12a9 9 0 1 0 9-9v9H3Z M13 2.5A9 9 0 0 1 21.5 11H13V2.5Z', match: ['', 'nebenkosten', 'budgets', 'vorschau', 'fahrzeuge', 'fahrzeug'] },
+  { route: '', label: 'Übersicht', icon: 'M3 12a9 9 0 1 0 9-9v9H3Z M13 2.5A9 9 0 0 1 21.5 11H13V2.5Z', match: ['', 'nebenkosten', 'budgets', 'vorschau', 'fahrzeuge', 'fahrzeug', 'gehalt'] },
   { route: 'umsaetze', label: 'Umsätze', icon: 'M4 6h16M4 12h16M4 18h10', match: ['umsaetze', 'umsatz', 'zahlungsplan'] },
   { route: 'vertraege', label: 'Verträge', icon: 'M7 3h7l5 5v13H7V3Z M14 3v5h5 M10 13h6 M10 17h6', match: ['vertraege', 'vertrag'] },
   { route: 'belege', label: 'Belege', icon: 'M4 8V5a1 1 0 0 1 1-1h3 M16 4h3a1 1 0 0 1 1 1v3 M20 16v3a1 1 0 0 1-1 1h-3 M8 20H5a1 1 0 0 1-1-1v-3 M8 9h8 M8 13h8 M8 17h5', match: ['belege', 'beleg'] },
@@ -37,6 +38,7 @@ function route(r) {
     case 'zahlungsplan': return html`<${PaymentPlan} />`;
     case 'fahrzeuge': return html`<${VehiclesList} />`;
     case 'fahrzeug': return html`<${VehicleDetail} key=${r.id} id=${r.id} />`;
+    case 'gehalt': return html`<${Salary} />`;
     case 'konten': return html`<${Accounts} />`;
     case 'konto': return html`<${AccountDetail} key=${r.id} id=${r.id} />`;
     default: return html`<${Dashboard} />`;
