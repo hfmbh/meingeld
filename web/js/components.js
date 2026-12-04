@@ -1,6 +1,9 @@
 // Wiederverwendbare Bausteine im Stil einer iPhone-App.
 
 import { html, useEffect, useState } from './lib.js';
+import { merchantIcon } from './logic/categorizer.js';
+import { logoUrl, merchantDomain } from './logic/logos.js';
+import { setting } from './store.js';
 import { category, utilityKind } from './logic/categories.js';
 import { back } from './ui.js';
 import { euro, fmtInputNumber, parseInputNumber, sum } from './util.js';
@@ -62,9 +65,26 @@ export function CategoryIcon({ id, size = 36, icon, color }) {
   return html`<span class="cat-icon" style=${{ width: `${size}px`, height: `${size}px`, background: color || c.color, fontSize: `${size * 0.5}px` }}>${icon || c.icon}</span>`;
 }
 
+/**
+ * Symbol eines Umsatzes/Geschäfts: echtes Firmenlogo (wenn in den Einstellungen eingeschaltet und das Geschäft bekannt ist),
+ * sonst ein Symbol nach Art des Geschäfts, sonst das Kategorie-Symbol. Lädt das Logo nicht, bleibt das Symbol.
+ */
+export function MerchantIcon({ category: cat, name, purpose = null, size = 40, icon }) {
+  const [failed, setFailed] = useState(false);
+  const domain = setting('merchantLogos', false) ? merchantDomain(name, purpose) : null;
+  const fallback = icon || merchantIcon(name, purpose) || undefined;
+  if (domain && !failed) {
+    return html`<span class="logo-icon" style=${{ width: `${size}px`, height: `${size}px` }}>
+      <img src=${logoUrl(domain)} alt="" loading="lazy" referrerpolicy="no-referrer" onError=${() => setFailed(true)}
+        onLoad=${(e) => { if (e.target.naturalWidth <= 1) setFailed(true); }} /></span>`;
+  }
+  return html`<${CategoryIcon} id=${cat} size=${size} icon=${fallback} />`;
+}
+
 export function ContractIcon({ contract, size = 36 }) {
   const u = utilityKind(contract.utilityKind);
-  return html`<${CategoryIcon} id=${contract.category} size=${size} icon=${u?.icon} />`;
+  if (!u) return html`<${MerchantIcon} category=${contract.category} name=${contract.provider || contract.name} size=${size} />`;
+  return html`<${CategoryIcon} id=${contract.category} size=${size} icon=${u?.icon || merchantIcon(contract.provider || contract.name) || undefined} />`;
 }
 
 export function Amount({ value, className = '' }) {

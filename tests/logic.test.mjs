@@ -720,3 +720,36 @@ test('PDF-Textteile eines Wortes werden ohne Leerzeichen verbunden', () => {
     ['Freundlich grüßt Sie  30.11.2026']);
   assert.deepEqual(mergeIntoLines([f('Ihr', 0.1, 0.03, { spaceAfter: true }), f('Vertrag', 0.13, 0.07)]), ['Ihr Vertrag']);
 });
+
+test('Weitere Geschäfte: Tankstellen, Discounter, Waschstraße, ganze Wörter', () => {
+  const c = (cp, p = null, a = -10) => categorize(cp, p, a);
+  assert.equal(c('TOTAL SERVICE STATION/Duisburg'), 'mobilitaet');
+  assert.equal(c('JET Tankstelle 123'), 'mobilitaet');
+  assert.equal(c('Beispiel Carwash'), 'mobilitaet');
+  assert.equal(c('KODI FILIALE DUISBURG/Beispielstr.'), 'shopping');
+  assert.equal(c('Beispiel Supermarkt'), 'lebensmittel');
+  assert.equal(c('Döner Haus'), 'restaurant');
+  // "=total" nur als ganzes Wort, "christ" nicht in Vornamen
+  assert.notEqual(c('Gutachten Totalschaden'), 'mobilitaet');
+  assert.equal(c('Christine Beispiel'), 'sonstiges');
+  assert.notEqual(c('Duisburger Verkehrsgesellschaft'), 'restaurant');
+});
+
+test('Symbole nach Art des Geschäfts', async () => {
+  const { merchantIcon } = await import('../web/js/logic/categorizer.js');
+  assert.equal(merchantIcon('TOTAL SERVICE STATION/Duisburg'), '⛽');
+  assert.equal(merchantIcon('Beispiel Carwash'), '🧽');
+  assert.equal(merchantIcon('Döner Haus'), '🥙');
+  assert.equal(merchantIcon('Christine Beispiel'), null);
+});
+
+test('Firmenlogos: bekannte Geschäfte → Webadresse', async () => {
+  const { merchantDomain, logoUrl } = await import('../web/js/logic/logos.js');
+  assert.equal(merchantDomain('TOTAL SERVICE STATION/Duisburg'), 'totalenergies.de');
+  assert.equal(merchantDomain('ALDI SUED'), 'aldi-sued.de');
+  assert.equal(merchantDomain('ALDI SE U. CO. KG/Beispielstr.'), 'aldi-nord.de');
+  assert.equal(merchantDomain('KODI FILIALE DUISBURG'), 'kodi.de');
+  assert.equal(merchantDomain('Erika Beispiel'), null);
+  assert.equal(merchantDomain('Gutachten Totalschaden'), null);
+  assert.equal(logoUrl('kodi.de'), 'https://icons.duckduckgo.com/ip3/kodi.de.ico');
+});
