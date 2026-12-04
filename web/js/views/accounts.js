@@ -28,6 +28,7 @@ import { BankRows } from './bank.js';
 import { TransactionRow } from './transactions.js';
 import { budgetSpent, budgetsInSelection } from './forecast.js';
 import { AccountSwitch, selectedAccountId } from './account-filter.js';
+import { BACKGROUNDS, COLOR_PRESETS, applyColors, readColors } from '../colors.js';
 
 const formatIban = (iban) => (iban ? iban.replace(/\s/g, '').toUpperCase().replace(/(.{4})/g, '$1 ').trim() : '');
 
@@ -165,6 +166,33 @@ export function Accounts() {
     <//>`;
 }
 
+/** Farben: Vorlagen, eigene Akzentfarben und Hintergrund */
+function ColorSettings() {
+  const [c, setC] = useState(readColors);
+  const update = (patch) => setC(applyColors({ ...c, ...patch }));
+  const current = COLOR_PRESETS.find((p) => p.id === c.preset);
+  const a1 = c.a1 || current?.a1 || COLOR_PRESETS[0].a1;
+  const a2 = c.a2 || current?.a2 || COLOR_PRESETS[0].a2;
+  return html`
+    <${Section} header="Farben" footer="Die Akzentfarben färben Schaltflächen, Hervorhebungen und Verläufe. „Schwarz“ wirkt nur in der dunklen Darstellung.">
+      <div class="row"><div class="color-presets">
+        ${COLOR_PRESETS.map((p) => html`
+          <button type="button" class=${`color-preset ${c.preset === p.id ? 'active' : ''}`} aria-pressed=${c.preset === p.id}
+            onClick=${() => update({ preset: p.id, a1: p.a1, a2: p.a2 })}>
+            <span class="swatch" style=${{ background: `linear-gradient(135deg, ${p.a1}, ${p.a2})` }}></span>${p.name}
+          </button>`)}
+        <button type="button" class=${`color-preset ${c.preset === 'eigene' ? 'active' : ''}`} aria-pressed=${c.preset === 'eigene'}
+          onClick=${() => update({ preset: 'eigene', a1, a2 })}>
+          <span class="swatch" style=${{ background: c.preset === 'eigene' ? `linear-gradient(135deg, ${a1}, ${a2})` : 'conic-gradient(red, yellow, lime, cyan, blue, magenta, red)' }}></span>Eigene
+        </button>
+      </div></div>
+      ${c.preset === 'eigene' && html`
+        <label class="row field"><span class="label">Akzentfarbe 1</span><input type="color" value=${a1} onInput=${(e) => update({ a1: e.target.value })} /></label>
+        <label class="row field"><span class="label">Akzentfarbe 2</span><input type="color" value=${a2} onInput=${(e) => update({ a2: e.target.value })} /></label>`}
+      <div class="row"><${Segmented} value=${c.bg} onChange=${(v) => update({ bg: v })} options=${BACKGROUNDS} /></div>
+    <//>`;
+}
+
 function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: setPageTheme, folder: initialFolder, setFolder: setPageFolder }) {
   const [theme, setTheme] = useState(initialTheme);
   const [folder, setFolderState] = useState(initialFolder);
@@ -191,6 +219,7 @@ function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: s
         <div class="row"><${Segmented} value=${theme} onChange=${(v) => { applyTheme(v); setTheme(v); setPageTheme(v); }}
           options=${[{ value: 'dark', label: 'Dunkel' }, { value: 'light', label: 'Hell' }, { value: 'auto', label: 'Automatisch' }]} /></div>
       <//>
+      <${ColorSettings} />
       <${Section} header="Import">
         <${Row} onClick=${() => openSheet(CsvHelp, {})}><span class="grow">So exportierst du Umsätze bei deiner Bank</span><//>
       <//>

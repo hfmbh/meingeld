@@ -4,6 +4,7 @@
 
 import { html, useState } from '../lib.js';
 import { AmountInput, Labeled, Page, Row, Section, Segmented, Select, Sheet, TextInput, Toggle } from '../components.js';
+import { applyProposals, comparePayslip, hourDiffs, parsePayslip, slipRecord } from '../logic/payslip.js';
 import { DAY_KINDS, DEFAULT_PROFILE, calcMonth, classifyHours, dayEntry, dayExtraLines, isShiftDay, normalizeProfile, profileComplete, shiftOfDay, shiftPremiums } from '../logic/salary.js';
 import { contractById, saveContract, setSetting, setting, state } from '../store.js';
 import { chooseAction, link, openSheet, toast } from '../ui.js';
@@ -25,6 +26,15 @@ function setMonthOverrides(key, patch) {
   setSetting('salaryMonths', all);
 }
 
+// Eingelesene Gehaltsabrechnungen (nur Zahlen): { 'YYYY-MM': { auszahlung, brutto, netto, … } }
+const slipsSetting = () => setting('salarySlips', {});
+export const slipFor = (key) => slipsSetting()[key] || null;
+function setSlip(key, record) {
+  const all = { ...slipsSetting() };
+  if (record) all[key] = record; else delete all[key];
+  setSetting('salarySlips', all);
+}
+
 /** Gehalt eines Monats mit den gespeicherten Anpassungen */
 export const salaryFor = (key, profile = salaryProfile()) => (profile && profileComplete(profile) ? calcMonth(key, profile, monthOverrides(key)) : null);
 
@@ -42,6 +52,9 @@ export async function transferSalary(profile, fromKey = monthKey(today())) {
   const keys = Array.from({ length: 15 }, (_, i) => monthKey(addMonths(`${fromKey}-01`, i - 2)));
   const schedule = keys.map((k) => {
     const r = calcMonth(k, profile, monthOverrides(k));
+    // liegt die Abrechnung vor, zählt der tatsächlich überwiesene Betrag
+    const slip = slipFor(k);
+    if (slip) return { date: r.payday, payment: slip.auszahlung, gross: slip.brutto ?? r.brutto, net: slip.netto ?? r.netto, fromPayslip: true };
     return { date: r.payday, payment: r.auszahlung, gross: r.brutto, net: r.netto };
   });
   const current = schedule[2];
@@ -198,8 +211,11 @@ export function Salary() {
   const konto = round2((profile.mehrarbeitskontoStart || 0) + sum(Object.keys(monthsSetting()).filter((k) => k <= key)
     .map((k) => (k === key ? r.kontoChange : calcMonth(k, profile, monthOverrides(k)).kontoChange))));
   const contract = contractById(SALARY_CONTRACT_ID);
+  const slip = slipFor(key);
+  const expected = slip ? slip.auszahlung : r.auszahlung;
+  const diffs = slip ? hourDiffs(slip, r) : [];
   const transferred = contract?.schedule?.find((s) => s.date === r.payday);
-  const outdated = transferred && Math.abs(transferred.payment - r.auszahlung) >= 0.01;
+  const outdated = transferred && Math.abs(transferred.payment - expected) >= 0.01;
 
   const editDay = async (d) => {
     const res = await openSheet(DaySheet, { day: d, profile });
@@ -246,7 +262,8 @@ export function Salary() {
           <div class="tile"><span class="muted small">Netto</span><b>${euro(r.netto)}</b></div>
           <div class="tile"><span class="muted small">Brutto</span><b>${euro(r.brutto)}</b></div>
         </div>
-        <${Labeled} label="Erwartet am" value=${fmtDate(r.payday)} />
+        ${slip && html`<${Labeled} label="Laut Abrechnung" value=${html`<b class="positive">${euro(slip.auszahlung)}</b>`} />`}
+        <${Labeled} label=${slip ? 'Ausgezahlt am' : 'Erwartet am'} value=${fmtDate(r.payday)} />
         <${Labeled} label="Schichten" value=${`${r.shifts} · davon ${r.saturdays} Sa, ${r.sundays} So, ${r.holidaysWorked} Feiertag${r.holidaysWorked === 1 ? '' : 'e'}`} />
         ${(r.overtimeHours > 0 || r.absentDays > 0) && html`<${Labeled} label="Eingetragen" value=${[r.overtimeHours > 0 && `${fmtH(r.overtimeHours)} Std. Mehrarbeit`, r.absentDays > 0 && `${r.absentDays} Tag${r.absentDays === 1 ? '' : 'e'} Urlaub/Krank`].filter(Boolean).join(' · ')} />`}
         <${Row} onClick=${transfer} chevron=${false}>
@@ -256,6 +273,15 @@ export function Salary() {
       ${contract && html`<p class="section-footer">${outdated
         ? html`⚠️ Übertragen sind ${euro(transferred.payment)} für diesen Monat – neu übertragen, um die Änderung zu übernehmen.`
         : html`Das erwartete Gehalt steht im <a href=${link('zahlungsplan')}>Zahlungsplan</a>, in der Vorschau und als Vertrag <a href=${link('vertrag', SALARY_CONTRACT_ID)}>„Gehalt“</a>. Kommt das echte Gehalt aufs Konto, wird es dort zugeordnet.`}</p>`}
+
+      <${Section} header="Gehaltsabrechnung" footer=${slip
+        ? `Eingelesen am ${fmtDate(slip.importedAt.slice(0, 10))}. Übertragen wird der überwiesene Betrag laut Abrechnung${slip.verrechnung ? ` (inkl. Rückrechnung ${euro(slip.verrechnung)})` : ''}.`
+        : 'Lade die PDF-Abrechnung: die App vergleicht sie mit ihrer Berechnung, schlägt neue Sätze vor und überträgt danach den tatsächlich ausgezahlten Betrag. Die Datei wird nicht gespeichert, nur die Beträge.'}>
+        ${slip && html`<${Labeled} label="Berechnet (ohne Rückrechnung)" value=${`${euro(r.auszahlung)} · Abweichung ${euro(round2(slip.auszahlung - slip.verrechnung - r.auszahlung))}`} />`}
+        ${diffs.map((h) => html`<div class="row"><span class="grow warning">${h.label}<br /><span class="muted small">Abrechnung ${fmtH(h.hours)} Std. · Kalender ${fmtH(h.app)} Std. – Tage im Kalender prüfen</span></span></div>`)}
+        <${PayslipButton} profile=${profile} onMonth=${setKey} label=${slip ? 'Andere Abrechnung prüfen (PDF)' : 'Gehaltsabrechnung prüfen (PDF)'} />
+        ${slip && html`<${Row} onClick=${() => setSlip(key, null)} chevron=${false}><span class="grow link-text danger">Abrechnung dieses Monats entfernen</span><//>`}
+      <//>
 
       <${Section} header="Schichtplan" footer=${`Tippe auf einen Tag: Arbeitstage als Urlaub, Krank oder mit Mehrarbeit/Bereitschaft, freie Tage als Mehrarbeit eintragen. FS = Tagschicht, U = Urlaub, MAK = Freizeit aus dem Mehrarbeitskonto, K = Krank, MA/+ = Mehrarbeit, B = Rufbereitschaft. Feiertage sind rot.`}>
         <div class="row"><${Calendar} result=${r} onToggle=${editDay} /></div>
@@ -302,6 +328,89 @@ export function Salary() {
           <${Labeled} label="Schicht" value=${`${profile.rhythm.shift.start}–${profile.rhythm.shift.end}, ${profile.rhythm.shift.pauseMin} Min. Pause`} />
           <${Labeled} label="Rhythmus" value=${`${profile.rhythm.work} Tage Schicht, ${profile.rhythm.off} frei, ab ${fmtDate(profile.rhythm.start)}`} />`}
       <//>
+    <//>`;
+}
+
+// ---------- Gehaltsabrechnung prüfen ----------
+
+/** PDF lesen, mit der Berechnung vergleichen, Beträge speichern und das Ergebnis zeigen */
+async function checkPayslip(file, profile, onMonth) {
+  let slip;
+  try {
+    const { loadPdf } = await import('../ocr.js');
+    const { lines } = await loadPdf(file, 0);
+    slip = parsePayslip(lines);
+  } catch (e) {
+    toast(`PDF konnte nicht gelesen werden (${e.message})`);
+    return;
+  }
+  if (!slip) { toast('Keine Gehaltsabrechnung erkannt'); return; }
+  const key = slip.paidKey;
+  const cmp = comparePayslip(slip, calcMonth(key, profile, monthOverrides(key)), profile);
+  setSlip(key, slipRecord(cmp));
+  onMonth?.(key);
+  return cmp;
+}
+
+function PayslipButton({ profile, label, onMonth }) {
+  const [busy, setBusy] = useState(false);
+  return html`
+    <label class="row link-text" style="cursor:pointer">
+      <span class="grow">${busy ? 'Abrechnung wird gelesen …' : label}</span>
+      <input type="file" accept=".pdf,application/pdf" hidden disabled=${busy} onChange=${async (e) => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        if (!f) return;
+        setBusy(true);
+        let cmp;
+        try { cmp = await checkPayslip(f, profile, onMonth); } finally { setBusy(false); }
+        if (cmp) openSheet(PayslipCheck, { cmp, profile });
+      }} />
+    </label>`;
+}
+
+const signed = (x) => `${x > 0 ? '+' : x < 0 ? '−' : '±'}${euro(Math.abs(x))}`;
+
+function PayslipCheck({ close, cmp, profile }) {
+  const [chosen, setChosen] = useState(() => new Set(cmp.proposals.map((p) => p.id)));
+  const toggle = (id, on) => setChosen((old) => { const n = new Set(old); if (on) n.add(id); else n.delete(id); return n; });
+  const rows = cmp.rows.filter((r) => r.slipAmount || r.appAmount);
+  const selected = cmp.proposals.filter((p) => chosen.has(p.id));
+  const save = () => {
+    if (selected.length) {
+      setSetting('salaryProfile', normalizeProfile(applyProposals(profile, selected)));
+      toast(`${selected.length} Berechnungsgrundlage${selected.length === 1 ? '' : 'n'} geändert`);
+    }
+    close(true);
+  };
+  return html`
+    <${Sheet} title=${`Abrechnung ${fmtMonth(cmp.key)}`} close=${close} onSave=${save} saveLabel=${selected.length ? 'Übernehmen' : 'Fertig'} cancelLabel="Schließen">
+      <${Section}>
+        <div class="row hint"><span class="hint-icon">${cmp.matches ? '✅' : '⚠️'}</span><span>${cmp.matches
+          ? 'Die Abrechnung passt zur Berechnung der App.'
+          : html`Die Auszahlung weicht um <b>${signed(cmp.diffAuszahlung)}</b> von der Berechnung ab.${cmp.proposals.length ? ' Unten stehen Änderungen an den Berechnungsgrundlagen.' : ''}${cmp.hints.length ? ' Bei abweichenden Stunden bitte die Tage im Kalender prüfen.' : ''}`}</span></div>
+        <${Labeled} label="Überwiesen laut Abrechnung" value=${euro(cmp.slipAuszahlung)} />
+        ${cmp.verrechnung ? html`<${Labeled} label="davon Rückrechnung" value=${signed(cmp.verrechnung)} />` : ''}
+      <//>
+
+      ${cmp.proposals.length > 0 && html`
+        <${Section} header="Berechnungsgrundlagen anpassen" footer="Vorher → Nachher. Abgewählte Punkte bleiben, wie sie sind. Stunden werden nicht geändert – die gehören in den Kalender.">
+          ${cmp.proposals.map((p) => html`<${Toggle} label=${html`${p.label}<br /><span class="muted small">${p.text}</span>`} checked=${chosen.has(p.id)} onChange=${(v) => toggle(p.id, v)} />`)}
+        <//>`}
+
+      <${Section} header="Bezüge: Abrechnung · App" footer=${cmp.hints.length ? 'Orange Stunden weichen ab: diese Tage im Kalender eintragen bzw. prüfen (Mehrarbeit, Bereitschaft, Urlaub, Krank, getauschte Schichten).' : null}>
+        ${rows.map((r) => html`<div class="row"><span class="grow">${r.label}${r.slipHours !== undefined && !r.countOnly ? html`<br /><span class=${`small ${Math.abs(r.slipHours - r.appHours) >= 0.01 ? 'warning' : 'muted'}`}>${fmtH(r.slipHours)} Std. · App ${fmtH(r.appHours)} Std.</span>` : ''}${r.other ? html`<br /><span class="muted small">nicht im Gehaltsrechner</span>` : ''}</span>
+          <span class="num">${euro(r.slipAmount)}<br /><span class=${`small ${Math.abs(r.diff) >= 0.05 ? 'warning' : 'muted'}`}>App ${euro(r.appAmount)}</span></span></div>`)}
+      <//>
+
+      <${Section} header="Abzüge und Auszahlung" footer="Kleine Abweichungen bei der Lohnsteuer entstehen bei Einmalzahlungen, weil die App das Jahresgehalt nur hochrechnet.">
+        ${cmp.deductions.map((d) => html`<div class="row"><span class="grow">${d.label}</span><span class="num">${euro(d.slip)}<br /><span class=${`small ${Math.abs(d.diff) >= 0.05 ? 'warning' : 'muted'}`}>App ${euro(d.app)}</span></span></div>`)}
+      <//>
+
+      ${cmp.retro.length > 0 && html`
+        <${Section} header="Rückrechnungen" footer="Nachträgliche Korrekturen früherer Monate. Sie sind in der Überweisung enthalten, ändern aber nichts an der Berechnung.">
+          ${cmp.retro.map((x) => html`<${Labeled} label=${fmtMonth(x.key)} value=${signed(x.netto)} />`)}
+        <//>`}
     <//>`;
 }
 
