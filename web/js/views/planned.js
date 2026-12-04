@@ -24,7 +24,7 @@ const monthEnd = (key) => addDays(startOfMonth(addMonths(`${key}-01`, 1)), -1);
 const statusOf = (payment, date, now) => (payment ? (payment.planned ? 'checked' : 'booked') : date < now ? 'overdue' : 'open');
 
 /** Alle wiederkehrenden Termine eines Monats mit Status */
-export function monthPlan(key, accountId = selectedAccountId()) {
+export function monthPlan(key, accountId = selectedAccountId(), { cover = true } = {}) {
   const from = `${key}-01`;
   const to = monthEnd(key);
   const now = today();
@@ -101,7 +101,7 @@ export function monthPlan(key, accountId = selectedAccountId()) {
   }
 
   // 4. Umbuchung mit dem Gehalt aufs Ausgabenkonto (Vorschlag)
-  items.push(...coverPlanItems(key, new Set(selectedAccounts(accountId).filter(Boolean).map((a) => a.id))));
+  if (cover) items.push(...coverPlanItems(key, new Set(selectedAccounts(accountId).filter(Boolean).map((a) => a.id))));
 
   // Konten mit Bankverbindung: Umsätze kommen automatisch, dort wird nicht abgehakt
   const linked = bankLinkedAccountIds();

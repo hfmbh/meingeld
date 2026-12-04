@@ -10,6 +10,7 @@ import { budgetItems, occurrences } from '../logic/forecast.js';
 import { accountById, balance, contractAccountId, contractActive, markPaidRecurring, paymentBase, deleteTransaction, setSetting, setting, state } from '../store.js';
 import { addDays, addMonths, daysBetween, euro, fmtDate, monthKey, startOfMonth, sum, today } from '../util.js';
 import { budgetInput, forecastInput } from './forecast.js';
+import { monthPlan } from './planned.js';
 
 export const coverSettings = () => {
   const s = setting('coverTransfer', null);
@@ -91,7 +92,14 @@ export function coverTransfers(now = today()) {
   const series = input.series.filter((x) => !sources.some((src) => isCoverFlow({ ...x, counterparty: x.name }, src)));
   const last = paydays.length ? paydays[paydays.length - 1].end : now;
   const budget = budgetInput(now, target.id);
-  const payments = occurrences(series, now, last);
+  // Fällige, aber noch nicht gebuchte Abbuchungen seit dem letzten Import (z. B. am 1. abgebucht, Umsätze noch nicht geladen):
+  // stecken noch nicht im Kontostand, gehen aber noch ab
+  const lastImport = state.transactions.filter((t) => t.accountId === target.id && !t.planned).reduce((m, t) => (t.date > m ? t.date : m), '');
+  const pending = !lastImport ? [] : [monthKey(addMonths(now, -1)), monthKey(now)]
+    .flatMap((k) => monthPlan(k, target.id, { cover: false }))
+    .filter((i) => i.status === 'overdue' && i.amount < 0 && i.date >= lastImport && i.date < now)
+    .map((i) => ({ date: now, amount: i.amount, name: `${i.name} (fällig ${fmtDate(i.date).slice(0, 6)}, noch nicht gebucht)`, pending: true }));
+  const payments = [...pending, ...occurrences(series, now, last)];
   const budgetFlows = budgetItems({ remaining: budget.remaining, limit: budget.limit, now, to: last });
   const flows = [...payments, ...budgetFlows];
   const plan = coverPlan({ balance: balance(target), flows, now, paydays, buffer: Number(s.buffer) || 0, roundTo: Number(s.roundTo) || 1 });
@@ -100,7 +108,7 @@ export function coverTransfers(now = today()) {
     const start = p.date > now ? p.date : now;
     const inPeriod = (o) => o.date >= start && o.date < p.end;
     return {
-      ...r, end: p.end, source: p.source, target, done: p.done,
+      ...r, end: p.end, source: p.source, target, done: p.done, balanceNow: balance(target), lastImport, pendingSum: pending.reduce((a, o) => a + o.amount, 0),
       payments: payments.filter(inPeriod), budgets: budgetFlows.filter(inPeriod).reduce((a, o) => a + o.amount, 0),
       status: p.done ? p.done.status : r.date < now ? 'overdue' : 'open',
     };
@@ -180,6 +188,12 @@ export function CoverPage() {
       <//>
       ${noSalary && html`<${Section}><div class="row muted">Noch kein Gehalt hinterlegt. Im Gehaltsrechner „Ins Konto übertragen“ tippen oder einen Vertrag mit der Kategorie Gehalt anlegen.</div><//>`}
       ${s && !noSalary && !list.length && html`<${Section}><div class="row muted">Kein Gehaltstag in den nächsten Wochen.</div><//>`}
+      ${s && list.length > 0 && html`
+        <${Section} footer=${list[0].pendingSum < 0 ? 'Fällige Abbuchungen, die noch nicht importiert sind, rechnet die App zusätzlich ab. Für einen genauen Vorschlag die Umsätze des Kontos aktuell halten.' : null}>
+          <${Labeled} label=${`Stand ${list[0].target.name} in der App`} value=${euro(list[0].balanceNow)} />
+          ${list[0].lastImport && html`<${Labeled} label="Letzter Umsatz" value=${fmtDate(list[0].lastImport)} />`}
+          ${list[0].pendingSum < 0 && html`<${Labeled} label="Fällig, noch nicht gebucht" value=${euro(list[0].pendingSum)} />`}
+        <//>`}
       ${s && list.map((c) => html`
         <${Section} header=${`Gehalt am ${fmtDate(c.date)}`}>
           <div class="row"><b class="grow">${c.done ? (c.status === 'booked' ? 'Überwiesen' : 'Abgehakt') : 'Überweisen'} an ${c.target.name}</b>
