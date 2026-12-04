@@ -1,7 +1,7 @@
 // Vorschau: kommende Zahlungen und voraussichtlicher Kontostand
 
 import { html, useState } from '../lib.js';
-import { AmountInput, CategoryIcon, Labeled, Page, Row, Section, Segmented } from '../components.js';
+import { AmountInput, CategoryIcon, CountUp, Labeled, Page, Row, Section, Segmented } from '../components.js';
 import { category, interval } from '../logic/categories.js';
 import { detect } from '../logic/detector.js';
 import { budgetItems, detectIncome, forecast, occurrences } from '../logic/forecast.js';
@@ -124,8 +124,8 @@ function BalanceChart({ points, limit }) {
           <linearGradient id="bc-stroke" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="var(--accent-1)" /><stop offset="1" stop-color="var(--accent-2)" /></linearGradient>
           <linearGradient id="bc-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent-1)" stop-opacity="0.35" /><stop offset="1" stop-color="var(--accent-1)" stop-opacity="0" /></linearGradient>
         </defs>
-        <path class="area" d=${`${path}V${H - PAD.bottom}H${x(0)}Z`} />
-        <path class="line" d=${path} />
+        <path class="area" key=${`a${points.length}`} d=${`${path}V${H - PAD.bottom}H${x(0)}Z`} />
+        <path class="line" key=${`l${points.length}`} pathLength="1" d=${path} />
         <circle class="min-dot" cx=${x(minIdx)} cy=${y(values[minIdx])} r="4" />
         <line class="crosshair" x1=${x(idx)} x2=${x(idx)} y1=${PAD.top} y2=${H - PAD.bottom} />
         <circle class="dot" cx=${x(idx)} cy=${y(point.balance)} r="5" />
@@ -236,9 +236,9 @@ export function ForecastHero({ total, accounts }) {
     <${Section}>
       <a class="row stack hero" href="#/vorschau">
         <span class="muted small">Kontostand heute · ${selectedAccountId() ? state.accounts.find((a) => a.id === selectedAccountId())?.name : `${accounts} ${accounts === 1 ? 'Konto' : 'Konten'}`}</span>
-        <span class="big-number">${euro(total)}</span>
+        <span class="big-number"><${CountUp} value=${total} /></span>
         <span class="hero-forecast">
-          <span>Ende ${fmtMonth(monthKey(f.to)).split(' ')[0]} voraussichtlich <b class=${f.end.balance < limit ? 'negative' : ''}>${euro(f.end.balance)}</b></span>
+          <span>Ende ${fmtMonth(monthKey(f.to)).split(' ')[0]} voraussichtlich <b class=${f.end.balance < limit ? 'negative' : ''}><${CountUp} value=${f.end.balance} /></b></span>
           ${low && html`<span class="negative small">⚠️ Tiefster Stand ${euro(f.min.balance)} am ${fmtDate(f.min.date)}</span>`}
           <span class="link-text small">Vorschau ansehen ›</span>
         </span>
