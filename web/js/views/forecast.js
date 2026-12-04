@@ -120,6 +120,11 @@ function BalanceChart({ points, limit }) {
           <line class=${limit === 0 ? 'zero' : 'limit'} x1=${PAD.left} x2=${W - PAD.right} y1=${y(limit)} y2=${y(limit)} />
           <text class="axis" x=${W - PAD.right} y=${y(limit) - 4} text-anchor="end">${limit === 0 ? '0 €' : `Warngrenze ${euro(limit)}`}</text>`}
         <text class="axis" x=${PAD.left} y=${PAD.top - 2}>${euro(vMax)}</text>
+        <defs>
+          <linearGradient id="bc-stroke" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="var(--accent-1)" /><stop offset="1" stop-color="var(--accent-2)" /></linearGradient>
+          <linearGradient id="bc-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent-1)" stop-opacity="0.35" /><stop offset="1" stop-color="var(--accent-1)" stop-opacity="0" /></linearGradient>
+        </defs>
+        <path class="area" d=${`${path}V${H - PAD.bottom}H${x(0)}Z`} />
         <path class="line" d=${path} />
         <circle class="min-dot" cx=${x(minIdx)} cy=${y(values[minIdx])} r="4" />
         <line class="crosshair" x1=${x(idx)} x2=${x(idx)} y1=${PAD.top} y2=${H - PAD.bottom} />

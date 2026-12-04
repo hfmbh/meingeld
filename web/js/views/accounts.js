@@ -39,7 +39,7 @@ export function applyTheme(theme) {
   try { localStorage.setItem('mg-theme', theme); } catch { /* privat */ }
   document.documentElement.setAttribute('data-theme', theme);
   const dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#000000' : '#f2f2f7');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#090a10' : '#f4f5fa');
 }
 
 const IS_MOBILE = () => /iphone|ipad|android/i.test(navigator.userAgent);
