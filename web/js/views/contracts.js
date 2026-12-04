@@ -151,6 +151,7 @@ export function ContractsList() {
     .map(([cat, items]) => ({ cat, items: items.sort((a, b) => contractMonthly(b) - contractMonthly(a)), total: sum(items.map(contractMonthly)) }))
     .sort((a, b) => b.total - a.total);
 
+  const openReceipts = state.receipts.filter((r) => !r.contractId || (!r.transactionId && r.kind !== 'contract')).length;
   const dismiss = (s) => setSetting('dismissedSuggestions', [...dismissed, s.key]);
   const adopt = (s) => openSheet(ContractEditor, {
     prefill: { name: s.plate ? `${s.name} ${s.plate}` : s.name, provider: s.name, category: s.category, amount: s.lastAmount, interval: s.interval, utilityKind: detectUtility(s.name), accountId, plate: s.plate || '' },
@@ -160,6 +161,9 @@ export function ContractsList() {
   return html`
     <${Page} title="Verträge" actions=${html`<button class="icon-btn" aria-label="Vertrag anlegen" onClick=${() => openSheet(ContractEditor, { prefill: { accountId } })}>＋</button>`}>
       <${AccountSwitch} />
+      <${Section}>
+        <${Row} href="#/belege"><span class="row-icon">🧾</span><span class="grow">Belege & Rechnungen${openReceipts > 0 ? html`<br /><span class="muted small">${openReceipts} noch zuzuordnen</span>` : ''}</span><span class="muted">${state.receipts.length || ''}</span><//>
+      <//>
       ${accountId && state.contracts.length > 0 && !mine.length && !suggestions.length && html`
         <${Section}><div class="row muted">Keine Verträge für dieses Konto. Im Vertrag unter Kosten → Konto lässt sich das Konto festlegen.</div><//>`}
       ${!state.contracts.length && !suggestions.length && html`

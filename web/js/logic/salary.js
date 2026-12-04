@@ -91,7 +91,11 @@ export const DAY_KINDS = {
   krankOhneAu: 'Krank ohne AU',
   mak: 'Freizeit aus dem Mehrarbeitskonto (MAK)',
   mehrarbeit: 'Mehrarbeit',
+  taf: 'Tarifausgleichsschicht (TAF)',
 };
+
+/** Tarifausgleichsschichten pro Jahr (Standard laut Tarif) */
+export const TAF_PRO_JAHR = 5;
 
 /** Eintrag eines Tages vereinheitlichen: früher nur die Art als Text, jetzt { kind, from, to, pauseMin, extraHours, bereitschaft } */
 export function dayEntry(value) {
@@ -271,7 +275,7 @@ export function overtimeLines(date, start, end, pauseMin, profile, alreadyToday 
 }
 
 /** Schichtzeiten eines Arbeitstags: getauscht (from/to) oder laut Rhythmus */
-export const shiftOfDay = (day, profile) => (day.kind === 'schicht' && day.from && day.to
+export const shiftOfDay = (day, profile) => ((day.kind === 'schicht' || day.kind === 'taf') && day.from && day.to
   ? { start: day.from, end: day.to, pauseMin: day.pauseMin ?? profile.rhythm.shift.pauseMin } : profile.rhythm.shift);
 
 /** Zeilen eines Tages außer den Zuschlägen der Regelschicht: Mehrarbeit, Verlängerung, Bereitschaft, Urlaub/Krankheit */
@@ -325,6 +329,23 @@ const range = (from, to) => {
  * Nicht vergütet wird die Zeit, in der gearbeitet wird (Schicht, Mehrarbeit, Einsatz – der Einsatz wird als Mehrarbeit bezahlt).
  * Sätze: Mo–Sa, Samstag ab 22 Uhr bis Sonntag 6 Uhr, Sonn- und Feiertage. Dazu je Bereitschaftswoche die Wegepauschale.
  */
+/** Standardzeitraum der Rufbereitschaft: 06:00 bis 06:00 am nächsten Tag */
+export const STANDBY_FROM = '06:00';
+export const STANDBY_TO = '06:00';
+
+/** Arbeitszeiten eines Tages als Minutenbereiche ab 0 Uhr, dazu die Pausen */
+function busyOf(day, profile) {
+  const busy = [];
+  let pause = 0;
+  if (day.kind === 'schicht' || day.kind === 'taf') { const sh = shiftOfDay(day, profile); busy.push(range(sh.start, sh.end)); pause += sh.pauseMin || 0; }
+  if (day.kind === 'mehrarbeit') { busy.push(range(day.from || profile.rhythm.shift.start, day.to || profile.rhythm.shift.end)); pause += day.pauseMin ?? profile.rhythm.shift.pauseMin ?? 0; }
+  for (const o of overtimeBlocks(day, profile)) busy.push(range(o.from, o.to));
+  return { busy, pause };
+}
+
+/** Tag laut Rhythmus (ohne Einträge) */
+const plannedDay = (iso, profile) => ({ date: iso, kind: isShiftDay(iso, profile.rhythm) ? 'schicht' : 'frei' });
+
 export function standbyLines(day, profile) {
   const b = profile.bereitschaft || {};
   const lines = [];
@@ -340,13 +361,12 @@ export function standbyLines(day, profile) {
     if (bs > 0 && rate > 0) lines.push({ key: sunday ? 'bereitSo' : 'bereitMoSa', name: sunday ? 'Bereitschaft So/Feiertag' : 'Bereitschaft Mo–Sa', hours: bs, rate, amount: round2(bs * rate), stfrei: 0, svfrei: 0 });
     return lines;
   }
-  // Arbeitszeiten des Tages (Minuten ab 0 Uhr dieses Tages)
-  const busy = [];
-  let pause = 0;
-  if (day.kind === 'schicht') { const sh = shiftOfDay(day, profile); busy.push(range(sh.start, sh.end)); pause += sh.pauseMin || 0; }
-  if (day.kind === 'mehrarbeit') { busy.push(range(day.from || profile.rhythm.shift.start, day.to || profile.rhythm.shift.end)); pause += day.pauseMin ?? profile.rhythm.shift.pauseMin ?? 0; }
-  for (const o of overtimeBlocks(day, profile)) busy.push(range(o.from, o.to));
-  const [s0, e0] = range(bs.from || '00:00', bs.to || '24:00');
+  // Arbeitszeiten (Minuten ab 0 Uhr dieses Tages); die Bereitschaft läuft standardmäßig 06:00 bis 06:00 des Folgetags,
+  // deshalb zählt auch die Arbeit am nächsten Morgen (z. B. Frühschicht ab 05:30) als Arbeitszeit
+  const { busy, pause } = busyOf(day, profile);
+  const next = day.next || plannedDay(addDays(day.date, 1), profile);
+  for (const [a, z] of busyOf(next, profile).busy) busy.push([a + 1440, z + 1440]);
+  const [s0, e0] = range(bs.from || STANDBY_FROM, bs.to || STANDBY_TO);
   const counts = { moSa: 0, sa22: 0, so: 0 };
   const holCache = {};
   const classOf = (t) => {
@@ -365,7 +385,7 @@ export function standbyLines(day, profile) {
     counts[classOf(t)]++;
   }
   // Pausen während der Schicht gelten als Bereitschaft (wie in der Abrechnung)
-  if (pause && busy.length && bs.from === '00:00' && (bs.to || '24:00') === '24:00') counts[classOf(busy[0][0])] += pause;
+  if (pause && busy.length && e0 - s0 >= 1440) counts[classOf(Math.max(busy[0][0], s0))] += pause;
   const add = (key, name, mins, rate) => {
     const hours = round2(mins / 60);
     if (hours > 0 && rate > 0) lines.push({ key, name, hours, rate, amount: round2(hours * rate), stfrei: 0, svfrei: 0 });
@@ -411,14 +431,25 @@ export function payday(key, profile) {
  */
 export function calcMonth(key, profile, month = {}) {
   const days = monthDays(key, profile, month.days || {});
-  const worked = days.filter((d) => d.kind === 'schicht' || d.kind === 'mehrarbeit');
+  const worked = days.filter((d) => d.kind === 'schicht' || d.kind === 'mehrarbeit' || d.kind === 'taf');
+  // TAF (Tarifausgleichsschicht): Arbeit an einem freien Tag ohne Grundvergütung (ist im Monatsgehalt enthalten),
+  // aber mit den Zuschlägen der Schicht (Samstag, Sonntag, Feiertag, Nacht …)
+  const tafDays = days.filter((d) => d.kind === 'taf');
 
   const lines = [];
   for (const f of profile.fixed || []) {
     if (f.amount) lines.push({ key: 'fix', name: f.name, amount: round2(f.amount), stfrei: 0, svfrei: 0 });
   }
   lines.push(...group(days.filter((d) => d.kind === 'schicht').flatMap((d) => shiftPremiums(d, profile, shiftOfDay(d, profile)))));
-  const dayLines = days.flatMap((d) => dayExtraLines(d, profile));
+  // TAF: nur an Zuschlagstagen (Samstag, Sonntag, Feiertag) gibt es deren Zuschläge; Mo–Fr gar keinen Zuschlag
+  const tafPremiums = (d) => shiftPremiums(d, profile, shiftOfDay(d, profile)).filter((l) => {
+    const dt = l.key;
+    return ['samstag', 'samstagSpaet', 'samstagNacht', 'sonntag', 'feiertag', 'feiertagHoch'].includes(dt)
+      || ((d.weekday === 0 || d.weekday === 6 || d.holiday || premiumDay(d.date)) && (dt === 'nacht' || dt === 'spaet'));
+  });
+  lines.push(...group(tafDays.flatMap(tafPremiums)).map((l) => ({ ...l, name: `${l.name} (TAF)`, taf: true })));
+  // jeder Tag kennt den Folgetag (für die Rufbereitschaft 06:00–06:00)
+  const dayLines = days.map((d, i) => (days[i + 1] ? { ...d, next: days[i + 1] } : d)).flatMap((d) => dayExtraLines(d, profile));
   const grouped = group(dayLines);
   // Grundvergütung der Mehrarbeit nur bis zur Grenze pro Monat (Standard 16 Std.) ausgezahlt,
   // darüber gehen die Stunden aufs Mehrarbeitskonto; die Zuschläge werden immer ausgezahlt.
@@ -499,7 +530,7 @@ export function calcMonth(key, profile, month = {}) {
     key, days, lines, brutto, laufend, sonstig, stfrei, svfrei, steuerBrutto: round2(steuerLaufend + sonstig), svBrutto: round2(svLaufend + sonstig),
     lst, soli, kist, rv, av, kv, pv, kvGesamt, pvGesamt, kvAg, pvAg, kvFreiwillig: !!sv.freiwillig,
     netto, abzuege, auszahlung, payday: payday(key, profile),
-    replacedExtras, kontoHours, kontoValue: round2(kontoHours * profile.stundenBasis), makHours, makDays: makDays.length,
+    tafDays: tafDays.length, replacedExtras, kontoHours, kontoValue: round2(kontoHours * profile.stundenBasis), makHours, makDays: makDays.length,
     kontoChange: round2(kontoHours - makHours), shifts: worked.length, overtimeHours: round2(sum(dayLines.filter((l) => l.key === 'maGrund').map((l) => l.hours))),
     absentDays: days.filter((d) => d.planned === 'schicht' && ['urlaub', 'krank', 'krankOhneAu'].includes(d.kind)).length, sundays: worked.filter((d) => d.weekday === 0 && !d.holiday).length,
     saturdays: worked.filter((d) => d.weekday === 6 && !d.holiday).length, holidaysWorked: worked.filter((d) => d.holiday || premiumDay(d.date)).length,

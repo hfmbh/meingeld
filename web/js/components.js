@@ -7,7 +7,7 @@ import { euro, fmtInputNumber, parseInputNumber, sum } from './util.js';
 
 // ---------- Seiten ----------
 
-export function Page({ title, backTo, backLabel = 'Zurück', actions, children, large = true }) {
+export function Page({ title, backTo, backLabel = 'Zurück', actions, children, large = true, sub = null }) {
   return html`
     <div class="page">
       <header class="nav">
@@ -18,6 +18,7 @@ export function Page({ title, backTo, backLabel = 'Zurück', actions, children, 
           <div class="nav-actions">${actions}</div>
         </div>
         ${large ? html`<h1 class="large-title">${title}</h1>` : html`<div class="inline-title">${title}</div>`}
+        ${sub}
       </header>
       <main class="content">${children}</main>
     </div>`;

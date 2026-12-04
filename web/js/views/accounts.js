@@ -323,7 +323,7 @@ export function ImportSheet({ close, accountId }) {
       }
     }
     const result = parseStatement(lines);
-    if (!result.rows.length) throw userError('In diesem PDF wurden keine Buchungen gefunden. Ist es ein Kontoauszug mit Spalten für Datum und Betrag? Rechnungen, Verträge und Tilgungspläne bitte unter „Belege“ hinzufügen.');
+    if (!result.rows.length) throw userError('In diesem PDF wurden keine Buchungen gefunden. Ist es ein Kontoauszug mit Spalten für Datum und Betrag? Rechnungen, Verträge und Tilgungspläne bitte unter Verträge → „Belege & Rechnungen“ hinzufügen.');
     return result;
   };
 

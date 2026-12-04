@@ -4,9 +4,9 @@ Eine private Finanz-App, die im Browser läuft und sich wie eine App auf dem Hom
 
 **App öffnen:** <https://hfmbh.github.io/meingeld/> (nach der einmaligen Einrichtung unten)
 
-| Übersicht | Umsätze | Verträge | Belege | Konten |
+| Übersicht | Umsätze | Verträge | Gehalt | Konten |
 |---|---|---|---|---|
-| Saldo, Einnahmen/Ausgaben pro Monat, Ausgaben-Diagramm, ablaufende Kündigungsfristen, Links zu **Nebenkosten** und **Budgets** | Suchen, filtern, selbst eintragen, Kategorie ändern, **Vertrag zuordnen**, **Rechnung anhängen** | **Eigene Verträge** mit Vertrags-/Kundennummer, Laufzeit, Kündigungsfrist und Kündigungsschreiben, dazu Vorschläge aus wiederkehrenden Zahlungen | **Rechnungen fotografieren** oder PDF laden: Betrag, Datum und Nummern werden erkannt, **Vertrag und Zahlung automatisch zugeordnet** | Konten, **CSV-Import**, **Sicherung**, Demo-Daten |
+| Saldo, Einnahmen/Ausgaben pro Monat, Ausgaben-Diagramm, ablaufende Kündigungsfristen, Links zu **Nebenkosten** und **Budgets** | Suchen, filtern, selbst eintragen, Kategorie ändern, **Vertrag zuordnen**, **Rechnung anhängen** | **Eigene Verträge** mit Vertrags-/Kundennummer, Laufzeit, Kündigungsfrist und Kündigungsschreiben, dazu Vorschläge aus wiederkehrenden Zahlungen; darin **Belege & Rechnungen**: fotografieren oder PDF laden, Vertrag und Zahlung werden automatisch zugeordnet | **Gehaltsrechner** mit Schichtkalender, Abrechnungsprüfung und Übertragen als erwartetes Gehalt | Konten, **CSV-Import**, **Sicherung**, Demo-Daten |
 
 ## Als App installieren
 
@@ -31,6 +31,7 @@ Nach dem ersten Öffnen funktioniert die App auch offline. Die Texterkennung lä
 - Wiederkehrende Zahlungen ohne Vertrag erscheinen als Vorschlag. Ein Tipp macht daraus einen Vertrag.
 
 ### Belege & Rechnungen
+*Verträge → Belege & Rechnungen*
 - **Foto aufnehmen**, **aus Fotos wählen** (auch mehrere Seiten) oder **PDF/Bild aus Dateien**.
 - Erkannt werden: Aussteller, Betrag (auch Nachzahlung/Guthaben), Rechnungs- und Fälligkeitsdatum, Rechnungs-, Vertrags-, Kunden- und Versicherungsschein-Nummer, IBAN, Abrechnungszeitraum und neuer Abschlag. Bei PDFs mit Textebene wird der eingebettete Text genutzt.
 - Danach schlägt die App **Vertrag und Zahlung** vor, mit Begründung (z. B. „Vertragsnummer gefunden, gleicher Betrag“). Vor dem Sichern lässt sich alles ändern, und aus einem Beleg kann direkt ein neuer Vertrag angelegt werden.

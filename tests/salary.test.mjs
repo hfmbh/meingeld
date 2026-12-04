@@ -220,3 +220,36 @@ test('Wegepauschale erscheint im Monat', () => {
   const r = calcMonth('2027-02', p, { days: { '2027-02-03': { kind: 'schicht', bereitschaft: { from: '00:00', to: '24:00' }, bereitschaftWoche: true } } });
   assert.equal(r.lines.find((l) => l.key === 'wegepauschale').amount, 35);
 });
+
+test('TAF: nur Zuschläge, keine Grundvergütung', () => {
+  const days = monthDays('2027-01', profile, {});
+  const freeSunday = days.find((d) => d.planned === 'frei' && d.weekday === 0 && !d.holiday).date;
+  const freeWeekday = days.find((d) => d.planned === 'frei' && d.weekday >= 1 && d.weekday <= 5 && !d.holiday).date;
+  const base = calcMonth('2027-01', profile);
+  // werktags: kein Unterschied (auch kein Nachtzuschlag vor 6 Uhr)
+  const wt = calcMonth('2027-01', profile, { days: { [freeWeekday]: { kind: 'taf' } } });
+  assert.equal(wt.brutto, base.brutto);
+  // tagsüber ganz ohne Zuschlag
+  const tag = calcMonth('2027-01', profile, { days: { [freeWeekday]: { kind: 'taf', from: '06:00', to: '14:00', pauseMin: 30 } } });
+  assert.equal(tag.brutto, base.brutto);
+  assert.equal(wt.tafDays, 1);
+  // sonntags: nur der Sonntagszuschlag (70 % von 30 € × 7,75 Std.), keine Mehrarbeit
+  const so = calcMonth('2027-01', profile, { days: { [freeSunday]: { kind: 'taf' } } });
+  assert.equal(round2(so.brutto - base.brutto), round2(7.75 * 21)); // Frühschicht sonntags: nur der D-Zuschlag
+  assert.ok(!so.lines.some((l) => l.key.startsWith('ma')));
+  assert.ok(so.lines.some((l) => l.taf && l.key === 'sonntag'));
+});
+
+const round2 = (x) => Math.round(x * 100) / 100;
+
+test('Rufbereitschaft standardmäßig 06:00 bis 06:00, Arbeit am nächsten Morgen zählt nicht', () => {
+  const p = normalizeProfile({ ...profile, bereitschaft: { moSa: 2, saAb22: 3, so: 4 } });
+  const bs = { from: '06:00', to: '06:00' };
+  // Mi Schicht 05:30–13:45 (30 Min. Pause), Do wieder Schicht ab 05:30
+  const wed = { date: '2027-02-03', weekday: 3, kind: 'schicht', planned: 'schicht', bereitschaft: bs, next: { date: '2027-02-04', kind: 'schicht' } };
+  // 24 Std. − 7:45 Arbeit am Mittwoch − 0:30 am Donnerstagmorgen + 0:30 Pause = 16,25 Std.
+  assert.equal(standbyLines(wed, p).find((l) => l.key === 'bereitMoSa').hours, 16.25);
+  // Do frei: dann zählt der Morgen mit
+  const wedFree = { ...wed, next: { date: '2027-02-04', kind: 'frei' } };
+  assert.equal(standbyLines(wedFree, p).find((l) => l.key === 'bereitMoSa').hours, 16.75);
+});

@@ -1,5 +1,5 @@
-import { html, useState } from '../lib.js';
-import { Amount, CategoryIcon, Empty, Labeled, Page, Row, Section, Segmented, Select, Sheet, TextInput, AmountInput, DateInput, Toggle } from '../components.js';
+import { html, useEffect, useRef, useState } from '../lib.js';
+import { Amount, CategoryIcon, ProgressBar, Empty, Labeled, Page, Row, Section, Segmented, Select, Sheet, TextInput, AmountInput, DateInput, Toggle } from '../components.js';
 import { CATEGORIES, category } from '../logic/categories.js';
 import { categorize } from '../logic/categorizer.js';
 import { displayName } from '../logic/detector.js';
@@ -9,39 +9,85 @@ import {
   saveTransaction, state, transactionById, update,
 } from '../store.js';
 import { back, confirmDestructive, link, openSheet } from '../ui.js';
-import { euro, fmtDate, fmtDay, fmtMonth, round2, sum, today } from '../util.js';
+import { addDays, addMonths, euro, fmtDate, fmtDay, fmtMonth, monthKey, round2, sum, today } from '../util.js';
 import { ContractEditor, ContractPicker } from './contracts.js';
 import { ReceiptCaptureButton, ReceiptRow } from './receipts.js';
-import { PlanSummaryRow } from './planned.js';
+import { PlanSummaryRow, monthPlan } from './planned.js';
+import { budgetInput } from './forecast.js';
 import { DuplicatesRow, visiblePairs } from './duplicates.js';
-import { AccountSwitch, inSelection, selectedAccountId } from './account-filter.js';
+import { AccountSwitch, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 
 export const transactionTitle = (t) => t.counterparty || t.purpose || (t.amount < 0 ? 'Ausgabe' : 'Eingang');
+
+/** Betrag wie in Banking-Apps: Ausgaben schlicht, Eingänge als grüne Pille */
+const ListAmount = ({ value }) => html`<span class=${`tx-amount ${value > 0 ? 'in' : ''}`}>${euro(value)}</span>`;
 
 export function TransactionRow({ t, showDate = false }) {
   const hasReceipt = state.receipts.some((r) => r.transactionId === t.id);
   return html`
-    <${Row} href=${link('umsatz', t.id)}>
-      <${CategoryIcon} id=${t.category} />
+    <${Row} href=${link('umsatz', t.id)} chevron=${false} className=${`tx-row ${t.planned ? 'tx-future' : ''}`}>
+      <${CategoryIcon} id=${t.category} size=${40} />
       <span class="grow ellipsis">
-        <span class="ellipsis">${transactionTitle(t)}</span>
-        <span class="muted small ellipsis">${showDate ? `${fmtDate(t.date)} · ` : ''}${t.purpose || category(t.category).name}</span>
+        <span class="ellipsis tx-title">${transactionTitle(t)}</span>
+        <span class="tx-sub ellipsis">${showDate ? `${fmtDate(t.date)} · ` : ''}${t.contractId ? html`<span class="tx-chip">Vertrag</span>` : ''}${category(t.category).name}${hasReceipt ? ' · 📎' : ''}</span>
       </span>
-      ${hasReceipt && html`<span class="muted" title="Beleg vorhanden">📎</span>`}
-      <${Amount} value=${t.amount} />
+      <${ListAmount} value=${t.amount} />
     <//>`;
 }
+
+/** Geplante Zahlung (noch nicht gebucht): grau, mit Vertrag-Plakette */
+function PlannedRow({ item }) {
+  return html`
+    <${Row} href=${item.href} chevron=${false} className="tx-row tx-future">
+      <${CategoryIcon} id=${item.category} size=${40} />
+      <span class="grow ellipsis">
+        <span class="ellipsis tx-title">${item.name}</span>
+        <span class="tx-sub ellipsis">${item.kind === 'contract' ? html`<span class="tx-chip">Vertrag</span>` : html`<span class="tx-chip">geplant</span>`}${category(item.category).name}</span>
+      </span>
+      <${ListAmount} value=${item.amount} />
+    <//>`;
+}
+
+/** Budget des Monats: was noch ausgegeben werden darf, mit Balken */
+function BudgetRow({ b }) {
+  const over = b.spent > b.limit;
+  return html`
+    <${Row} href="#/budgets" chevron=${false} className="tx-row tx-future tx-budget">
+      <${CategoryIcon} id=${b.category} size=${40} />
+      <span class="grow ellipsis">
+        <span class="ellipsis tx-title">${category(b.category).name}</span>
+        <span class=${`tx-sub ${over ? 'negative' : 'positive'}`}>${over ? `${euro(b.spent - b.limit)} überzogen` : `${euro(b.left)} verfügbar`}</span>
+        <${ProgressBar} ratio=${b.limit ? b.spent / b.limit : 1} color=${over ? 'var(--red)' : 'var(--green)'} />
+      </span>
+      <span class="tx-amount">${euro(-b.left)}</span>
+    <//>`;
+}
+
+/** Überschrift eines Tages: Heute, Gestern, Morgen oder "02.12. Mi" */
+const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+function dayLabel(iso, now) {
+  if (iso === now) return 'Heute';
+  if (iso === addDays(now, -1)) return 'Gestern';
+  if (iso === addDays(now, 1)) return 'Morgen';
+  const [y, m, d] = iso.split('-');
+  const wd = WD[new Date(Date.UTC(+y, +m - 1, +d)).getUTCDay()];
+  return `${d}.${m}.${y === now.slice(0, 4) ? '' : y} ${wd}`;
+}
+const fmtShort = (iso) => { const [y, m, d] = iso.split('-'); return `${d}.${m}.${y}`; };
 
 export function TransactionsList({ params }) {
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState(params.kategorie || null);
   const [month, setMonth] = useState(params.monat || null);
+  const [oldestFirst, setOldestFirst] = useState(false);
+  const [top, setTop] = useState(null); // Tag oben im Bild (für die Kontostand-Leiste)
+  const [searchOpen, setSearchOpen] = useState(!!params.kategorie);
   const accountId = params.konto && accountById(params.konto) ? params.konto : selectedAccountId();
-
+  const now = today();
 
   const q = search.trim().toLowerCase();
-  const list = state.transactions.filter((t) => {
-    if (!inSelection(t, accountId)) return false;
+  const all = state.transactions.filter((t) => inSelection(t, accountId));
+  const list = all.filter((t) => {
     if (cat && t.category !== cat) return false;
     if (month && !t.date.startsWith(month)) return false;
     if (!q) return true;
@@ -51,34 +97,110 @@ export function TransactionsList({ params }) {
       || Math.abs(t.amount).toFixed(2).replace('.', ',').includes(q);
   }).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 
-  const days = [];
-  for (const t of list.slice(0, 600)) {
-    const last = days[days.length - 1];
-    if (last && last.day === t.date) last.items.push(t); else days.push({ day: t.date, items: [t] });
+  // Geplante Zahlungen bis Ende nächsten Monats (nur ohne Filter)
+  const showPlanned = !q && !cat && !month;
+  const planned = showPlanned
+    ? [...monthPlan(monthKey(now), accountId), ...monthPlan(monthKey(addMonths(now, 1)), accountId)]
+      .filter((i) => i.status === 'open' && i.date >= now && !i.payment)
+    : [];
+
+  // Budgets: der Rest des Monats steht unter „Morgen“ und zählt zum Kontostand der Zukunft
+  const budgetDay = addDays(now, 1);
+  const budgets = showPlanned && budgetDay.slice(0, 7) === now.slice(0, 7) ? budgetInput(now, accountId).list : [];
+
+  // Kontostand am Ende jedes Tages (aus allen Umsätzen, auch wenn gefiltert wird); Zukunft mit den geplanten Zahlungen
+  const current = round2(sum(selectedAccounts(accountId).filter(Boolean).map(balance)));
+  const change = new Map();
+  const addChange = (day, x) => change.set(day, (change.get(day) || 0) + x);
+  for (const t of all) addChange(t.date, t.amount);
+  for (const i of planned) addChange(i.date, i.amount);
+  for (const b of budgets) if (b.left > 0) addChange(budgetDay, -b.left);
+  const base = round2(current - sum(all.filter((t) => t.date > now).map((t) => t.amount))); // Stand am Ende von heute
+  const endOfDay = new Map();
+  const daysSorted = [...change.keys()].sort();
+  let run = base;
+  for (const day of daysSorted.filter((d) => d <= now).reverse()) { endOfDay.set(day, round2(run)); run -= change.get(day); }
+  run = base;
+  for (const day of daysSorted.filter((d) => d > now)) { run += change.get(day); endOfDay.set(day, round2(run)); }
+  const balanceAt = (day) => {
+    if (endOfDay.has(day)) return endOfDay.get(day);
+    if (day >= now) return round2(base + sum(daysSorted.filter((d) => d > now && d <= day).map((d) => change.get(d))));
+    return round2(base - sum(daysSorted.filter((d) => d > day && d <= now).map((d) => change.get(d))));
+  };
+
+  const days = new Map();
+  for (const t of list.slice(0, 600)) days.set(t.date, { day: t.date, items: [...(days.get(t.date)?.items || []), t], planned: [] });
+  for (const i of planned) {
+    const d = days.get(i.date) || { day: i.date, items: [], planned: [] };
+    d.planned.push(i);
+    days.set(i.date, d);
   }
+  if (budgets.length) {
+    const d = days.get(budgetDay) || { day: budgetDay, items: [], planned: [] };
+    d.budgets = budgets;
+    days.set(budgetDay, d);
+  }
+  const groups = [...days.values()].sort((a, b) => (oldestFirst ? (a.day < b.day ? -1 : 1) : (a.day < b.day ? 1 : -1)));
+
+  // Kontostand-Leiste: Tag, der gerade oben steht
+  const listRef = useRef(null);
+  useEffect(() => {
+    const onScroll = () => {
+      const nav = document.querySelector('.nav');
+      const limit = (nav?.getBoundingClientRect().bottom || 0) + 4;
+      let found = null;
+      for (const el of listRef.current?.querySelectorAll('[data-day]') || []) {
+        if (el.getBoundingClientRect().top <= limit) found = el.dataset.day; else if (!oldestFirst) break;
+      }
+      setTop(found);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [groups.length, oldestFirst]);
+  // Beim Öffnen bei „Heute“ beginnen – geplante Zahlungen stehen darüber (nach oben scrollen)
+  useEffect(() => {
+    if (oldestFirst || (!planned.length && !budgets.length)) return;
+    const el = [...(listRef.current?.querySelectorAll('[data-day]') || [])].find((x) => x.dataset.day <= now);
+    const nav = document.querySelector('.nav');
+    if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - (nav?.getBoundingClientRect().height || 0));
+  }, [oldestFirst]);
+  const shownDay = top || (groups[0]?.day && !oldestFirst && groups[0].day > now ? groups[0].day : now);
+  const shownBalance = balanceAt(shownDay);
 
   const title = cat ? category(cat).name : 'Umsätze';
-  return html`
-    <${Page} title=${title} backTo=${params.kategorie ? '' : undefined}
-      actions=${html`<button class="icon-btn" aria-label="Umsatz hinzufügen" disabled=${!state.accounts.length} onClick=${() => openSheet(TransactionEditor, { preset: cat, accountId })}>＋</button>`}>
-      <${AccountSwitch} />
-      ${accountId && html`<div class="filter-note">Kontostand ${accountById(accountId)?.name}: <b>${euro(balance(accountById(accountId)))}</b></div>`}
-      <div class="toolbar">
-        <input type="search" class="search" placeholder="Empfänger, Zweck, Betrag …" value=${search} onInput=${(e) => setSearch(e.target.value)} aria-label="Suchen" />
+  const bar = state.accounts.length > 0 && html`
+    ${(searchOpen || q || cat) && html`      <div class="toolbar">
+        <input type="search" autoFocus class="search" placeholder="Empfänger, Zweck, Betrag …" value=${search} onInput=${(e) => setSearch(e.target.value)} aria-label="Suchen" />
         <select class="filter" value=${cat || ''} onChange=${(e) => setCat(e.target.value || null)} aria-label="Kategorie">
           <option value="">Alle Kategorien</option>
           ${CATEGORIES.map((c) => html`<option value=${c.id}>${c.icon} ${c.name}</option>`)}
         </select>
       </div>
+`}
+    <div class="tx-bar">
+      <span class="muted">${fmtShort(shownDay)}</span>
+      <b class=${shownBalance < 0 ? 'negative' : 'positive'}>${euro(shownBalance)}</b>
+      <button type="button" class="link" onClick=${() => { setOldestFirst(!oldestFirst); window.scrollTo(0, 0); }}>${oldestFirst ? '↑ Älteste' : '↓ Neueste'}</button>
+    </div>`;
+  return html`
+    <${Page} title=${title} backTo=${params.kategorie ? '' : undefined} sub=${bar}
+      actions=${html`<button class=${`icon-btn ${searchOpen ? 'active' : ''}`} aria-label="Suchen und filtern" onClick=${() => { if (searchOpen) { setSearch(''); setCat(params.kategorie || null); } setSearchOpen(!searchOpen); }}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg></button><button class="icon-btn" aria-label="Umsatz hinzufügen" disabled=${!state.accounts.length} onClick=${() => openSheet(TransactionEditor, { preset: cat, accountId })}>＋</button>`}>
+      <${AccountSwitch} />
       ${month && html`<div class="filter-note">${fmtMonth(month)} · <button class="link small" onClick=${() => setMonth(null)}>alle Monate</button></div>`}
       ${!q && !cat && !month && visiblePairs().length > 0 && html`<${Section}><${DuplicatesRow} /><//>`}
       ${!q && !cat && !month && html`<${PlanSummaryRow} />`}
-      ${!list.length && html`<${Empty} icon="🗂️" title=${q ? 'Keine Treffer' : 'Keine Umsätze'}
+      ${!list.length && !planned.length && !budgets.length && html`<${Empty} icon="🗂️" title=${q ? 'Keine Treffer' : 'Keine Umsätze'}
         text=${q ? '' : 'Importiere eine CSV-Datei unter „Konten“ oder tippe auf ＋, um einen Umsatz einzutragen.'} />`}
-      ${days.map((d) => html`
-        <${Section} header=${html`<span class="split"><span>${fmtDay(d.day)}</span><span class="num">${euro(sum(d.items.map((t) => t.amount)))}</span></span>`}>
-          ${d.items.map((t) => html`<${TransactionRow} t=${t} />`)}
-        <//>`)}
+      <div class="tx-list" ref=${listRef}>
+        ${groups.map((d) => html`
+          <div class=${`tx-day ${d.day > now ? 'future' : ''}`} data-day=${d.day}>
+            <div class="tx-day-head"><span>${dayLabel(d.day, now)}</span>${d.items.length > 1 ? html`<span class="num">${euro(sum(d.items.map((t) => t.amount)))}</span>` : ''}</div>
+            ${(d.budgets || []).map((b) => html`<${BudgetRow} b=${b} />`)}
+            ${d.planned.map((i) => html`<${PlannedRow} item=${i} />`)}
+            ${d.items.map((t) => html`<${TransactionRow} t=${t} />`)}
+          </div>`)}
+      </div>
       ${list.length > 600 && html`<p class="section-footer">Es werden die neuesten 600 Umsätze angezeigt. Nutze Suche oder Filter.</p>`}
     <//>`;
 }
