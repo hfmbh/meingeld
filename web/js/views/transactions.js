@@ -75,13 +75,31 @@ function dayLabel(iso, now) {
 }
 const fmtShort = (iso) => { const [y, m, d] = iso.split('-'); return `${d}.${m}.${y}`; };
 
+// Suche bleibt erhalten, wenn man einen Umsatz öffnet und zurückkommt (bis die Suche geschlossen wird)
+let lastList = null;
+
 export function TransactionsList({ params }) {
-  const [search, setSearch] = useState('');
-  const [cat, setCat] = useState(params.kategorie || null);
-  const [month, setMonth] = useState(params.monat || null);
-  const [oldestFirst, setOldestFirst] = useState(false);
+  const pkey = JSON.stringify(params || {});
+  const saved = lastList && lastList.pkey === pkey ? lastList : null;
+  const [search, setSearch] = useState(saved?.search || '');
+  const [cat, setCat] = useState(saved ? saved.cat : params.kategorie || null);
+  const [month, setMonth] = useState(saved ? saved.month : params.monat || null);
+  const [oldestFirst, setOldestFirst] = useState(saved?.oldestFirst || false);
   const [top, setTop] = useState(null); // Tag oben im Bild (für die Kontostand-Leiste)
-  const [searchOpen, setSearchOpen] = useState(!!params.kategorie);
+  const [searchOpen, setSearchOpen] = useState(saved ? saved.searchOpen : !!params.kategorie);
+  const restoring = useRef(saved && (saved.search || saved.cat !== (params.kategorie || null) || saved.month !== (params.monat || null)) ? saved.scrollY : null);
+  const stateRef = useRef({});
+  stateRef.current = { pkey, search, cat, month, oldestFirst, searchOpen };
+  useEffect(() => () => {
+    const st = stateRef.current;
+    const filtered = st.search || st.cat !== (params.kategorie || null) || st.month !== (params.monat || null);
+    lastList = st.searchOpen || filtered ? { ...st, scrollY: window.scrollY } : null;
+  }, []);
+  useEffect(() => {
+    if (restoring.current === null) return;
+    const y = restoring.current;
+    requestAnimationFrame(() => window.scrollTo(0, y));
+  }, []);
   const accountId = params.konto && accountById(params.konto) ? params.konto : selectedAccountId();
   const now = today();
 
@@ -164,6 +182,7 @@ export function TransactionsList({ params }) {
   }, [groups.length, oldestFirst]);
   // Beim Öffnen bei „Heute“ beginnen – geplante Zahlungen stehen darüber (nach oben scrollen)
   useEffect(() => {
+    if (restoring.current !== null) { restoring.current = null; return; }
     if (oldestFirst || (!planned.length && !budgets.length)) return;
     const el = [...(listRef.current?.querySelectorAll('[data-day]') || [])].find((x) => x.dataset.day <= now);
     const nav = document.querySelector('.nav');
@@ -175,7 +194,7 @@ export function TransactionsList({ params }) {
   const title = cat ? category(cat).name : 'Umsätze';
   const bar = state.accounts.length > 0 && html`
     ${(searchOpen || q || cat) && html`      <div class="toolbar">
-        <input type="search" autoFocus class="search" placeholder="Empfänger, Zweck, Betrag …" value=${search} onInput=${(e) => setSearch(e.target.value)} aria-label="Suchen" />
+        <input type="search" autoFocus=${!saved} class="search" placeholder="Empfänger, Zweck, Betrag …" value=${search} onInput=${(e) => setSearch(e.target.value)} aria-label="Suchen" />
         <select class="filter" value=${cat || ''} onChange=${(e) => setCat(e.target.value || null)} aria-label="Kategorie">
           <option value="">Alle Kategorien</option>
           ${CATEGORIES.map((c) => html`<option value=${c.id}>${c.icon} ${c.name}</option>`)}

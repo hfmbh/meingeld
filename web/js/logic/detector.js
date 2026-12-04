@@ -45,7 +45,8 @@ function splitByReference(list) {
   const stable = (t) => freq.get(t) >= 2 && freq.get(t) < list.length;
   const parts = new Map();
   list.forEach((p, i) => {
-    const ref = tokens[i].filter(stable).sort((a, b) => freq.get(b) - freq.get(a))[0] || '';
+    // die genaueste Nummer (seltenste, die mehrfach vorkommt), z. B. Vertrags- statt Kundennummer
+    const ref = tokens[i].filter(stable).sort((a, b) => freq.get(a) - freq.get(b))[0] || '';
     if (!parts.has(ref)) parts.set(ref, []);
     parts.get(ref).push(p);
   });
