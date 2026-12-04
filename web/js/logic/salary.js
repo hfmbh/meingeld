@@ -263,8 +263,8 @@ export function overtimeLines(date, start, end, pauseMin, profile, alreadyToday 
   const high = profile.mehrarbeitFreiPct ?? 50;
   add('maTag', `Mehrarbeit ${low} %`, first, (D * low) / 100, 0);
   add('maTag2', `Mehrarbeit ${high} %`, round2(tag - first), (D * high) / 100, 0);
-  // E-Anteile: nachts immer 20 %; spät nur an Sonn-/Feiertagen 12,5 %
-  add('maNachtZ', `Nachtzuschlag Mehrarbeit ${fmtPct(z.eNachtPct)} % (E)`, get((dt, band) => band === 'nacht'), (E * z.eNachtPct) / 100, 0.25);
+  // E-Anteile (Tarifkarte 2026): nachts 20 % außer Mo–Fr; spät 12,5 % nur an Sonn- und Feiertagen
+  add('maNachtZ', `Nachtzuschlag Mehrarbeit ${fmtPct(z.eNachtPct)} % (E)`, get((dt, band) => band === 'nacht' && dt !== 'wt'), (E * z.eNachtPct) / 100, 0.25);
   add('maSpaetZ', `Spätzuschlag Mehrarbeit ${fmtPct(z.eSpaetPct)} % (E)`, get((dt, band) => band === 'spaet' && !werktag(dt)), (E * z.eSpaetPct) / 100, 0);
   return lines;
 }
@@ -430,7 +430,7 @@ export const DEFAULT_PROFILE = {
   ecklohn: 0, // Ecklohn Tariflohngruppe 6 (Grundlage der E-Zuschläge)
   // Tarifkarte Stahl NRW: D = vom Durchschnittslohn (Stundenbasis), E = vom Ecklohn
   zuschlaege: { eSpaetPct: 12.5, eNachtPct: 20, eSaFruehPct: 15, eSaSpaetPct: 25, samstagNachtPct: 50, sonntagPct: 70, feiertagPct: 100, feiertagHochPct: 150 },
-  heiligabendAb: '14:00', // 24./31.12.: ab dieser Uhrzeit Zuschlag wie an hohen Feiertagen
+  heiligabendAb: '14:00', // 24./31.12.: ab dieser Uhrzeit 150 % (Tarif: Spät- und Nachtschicht; am besten = Ende der Frühschicht)
   mehrarbeitPct: 25, // die ersten Mehrarbeitsstunden eines Tages
   mehrarbeitStufeStd: 2, // so viele Stunden pro Tag mit dem niedrigen Satz
   mehrarbeitFreiPct: 50, // ab der 3. Mehrarbeitsstunde des Tages

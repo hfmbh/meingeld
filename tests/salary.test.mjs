@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { lohnsteuer, tarif2026 } from '../web/js/logic/lohnsteuer.js';
-import { calcMonth, classifyHours, easter, shiftPremiums, holidays, isShiftDay, monthDays, normalizeProfile, payday, shiftHours } from '../web/js/logic/salary.js';
+import { calcMonth, classifyHours, easter, overtimeLines, shiftPremiums, holidays, isShiftDay, monthDays, normalizeProfile, payday, shiftHours } from '../web/js/logic/salary.js';
 
 test('Einkommensteuertarif 2026', () => {
   assert.equal(tarif2026(12348), 0);
@@ -148,4 +148,11 @@ test('Zuschläge nach Tarifkarte Stahl NRW (D vom Durchschnittslohn, E vom Ecklo
   assert.deepEqual(n.map((l) => [l.key, l.hours]), [['sonntag', 2], ['nacht', 2], ['nacht', 6]]);
   // 1. Mai: 150 % D
   assert.deepEqual(lines('2027-05-01'), { feiertagHoch: [7.75, 60] });
+});
+
+test('Mehrarbeit nachts: Mo–Fr nur 50 % D, Samstag zusätzlich 20 % E', () => {
+  const p = normalizeProfile({ ...profile, stundenBasis: 40, ecklohn: 20 });
+  const keys = (date) => overtimeLines(date, '22:00', '23:00', 0, p).map((l) => [l.key, l.amount]);
+  assert.deepEqual(keys('2027-02-03'), [['maGrund', 40], ['maNacht', 20]]);
+  assert.deepEqual(keys('2027-02-06'), [['maGrund', 40], ['maNacht', 20], ['maNachtZ', 4]]);
 });
