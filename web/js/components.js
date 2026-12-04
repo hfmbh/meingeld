@@ -202,6 +202,30 @@ export function Bars({ columns, height = 160 }) {
     </div>`;
 }
 
+/** Zahl, die beim Erscheinen und bei Änderungen sanft hoch- bzw. runterzählt */
+let counted = false; // nur beim ersten Öffnen der App von 0 hochzählen
+export function CountUp({ value, format = euro }) {
+  const [shown, setShown] = useState(() => (counted ? value : 0));
+  useEffect(() => {
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const from = shown;
+    counted = true;
+    if (reduce || Math.abs(value - from) < 0.005) { setShown(value); return undefined; }
+    const start = performance.now();
+    const ms = 900;
+    let frame;
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / ms);
+      const e = 1 - (1 - t) ** 3;
+      setShown(t < 1 ? from + (value - from) * e : value);
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return format(shown);
+}
+
 export function ProgressBar({ ratio, marker, color }) {
   return html`
     <div class="progress">

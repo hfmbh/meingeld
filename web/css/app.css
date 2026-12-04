@@ -1,51 +1,66 @@
-/* MeinGeld – Darstellung im Stil einer iPhone-App, hell und dunkel. */
+/* QuantumCash – Darstellung im Stil einer iPhone-App, hell und dunkel. */
 
+/* Akzent: Violett → Cyan (Verlauf für Hervorhebungen) */
 :root {
-  --bg: #f2f2f7;
+  --bg: #f4f5fa;
   --card: #ffffff;
-  --text: #000000;
-  --muted: #6c6c70;
-  --separator: rgba(60, 60, 67, 0.18);
-  --fill: rgba(120, 120, 128, 0.14);
-  --tint: #0a7c59;
-  --green: #1f9d55;
-  --red: #d70015;
+  --card-border: rgba(20, 20, 60, 0.06);
+  --text: #0d0f1a;
+  --muted: #6b6f85;
+  --separator: rgba(60, 60, 90, 0.12);
+  --fill: rgba(110, 110, 150, 0.12);
+  --tint: #5b47e0;
+  --accent-1: #6d4aff;
+  --accent-2: #12b5d6;
+  --gradient: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+  --green: #12a150;
+  --red: #e5243b;
   --orange: #c25e00;
-  --tabbar: rgba(249, 249, 249, 0.92);
-  --sheet-bg: #f2f2f7;
+  --tabbar: rgba(255, 255, 255, 0.82);
+  --sheet-bg: #f4f5fa;
+  --shadow: 0 6px 24px rgba(30, 30, 80, 0.08);
+  --radius: 18px;
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
-  --bg: #000000;
-  --card: #1c1c1e;
-  --text: #ffffff;
-  --muted: #98989f;
-  --separator: rgba(84, 84, 88, 0.6);
-  --fill: rgba(120, 120, 128, 0.3);
-  --tint: #34c78a;
-  --green: #30d158;
-  --red: #ff453a;
-  --orange: #ff9f0a;
-  --tabbar: rgba(22, 22, 24, 0.92);
-  --sheet-bg: #000000;
+  --bg: #090a10;
+  --card: #14161f;
+  --card-border: rgba(255, 255, 255, 0.06);
+  --text: #f4f5fb;
+  --muted: #8d91a8;
+  --separator: rgba(255, 255, 255, 0.08);
+  --fill: rgba(140, 145, 190, 0.16);
+  --tint: #9d8cff;
+  --accent-1: #7c5cff;
+  --accent-2: #22d3ee;
+  --green: #34d399;
+  --red: #ff5a6a;
+  --orange: #ffaa33;
+  --tabbar: rgba(22, 24, 34, 0.78);
+  --sheet-bg: #090a10;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
   color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root[data-theme="auto"] {
-    --bg: #000000;
-    --card: #1c1c1e;
-    --text: #ffffff;
-    --muted: #98989f;
-    --separator: rgba(84, 84, 88, 0.6);
-    --fill: rgba(120, 120, 128, 0.3);
-    --tint: #34c78a;
-    --green: #30d158;
-    --red: #ff453a;
-    --orange: #ff9f0a;
-    --tabbar: rgba(22, 22, 24, 0.92);
-    --sheet-bg: #000000;
+    --bg: #090a10;
+    --card: #14161f;
+    --card-border: rgba(255, 255, 255, 0.06);
+    --text: #f4f5fb;
+    --muted: #8d91a8;
+    --separator: rgba(255, 255, 255, 0.08);
+    --fill: rgba(140, 145, 190, 0.16);
+    --tint: #9d8cff;
+    --accent-1: #7c5cff;
+    --accent-2: #22d3ee;
+    --green: #34d399;
+    --red: #ff5a6a;
+    --orange: #ffaa33;
+    --tabbar: rgba(22, 24, 34, 0.78);
+    --sheet-bg: #090a10;
+    --shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
     color-scheme: dark;
   }
 }
@@ -522,3 +537,137 @@ details summary { cursor: pointer; color: var(--tint); }
 .check.booked { border-color: var(--tint); background: var(--tint); color: var(--card); cursor: default; opacity: 1; }
 .check.auto:not(.booked):not(.checked) { border-style: dashed; opacity: .45; cursor: default; }
 .plan-row.done .plan-main .ellipsis > .ellipsis { color: var(--muted); }
+
+/* ================= Modernes Erscheinungsbild ================= */
+
+html, body { background: var(--bg); letter-spacing: -0.005em; }
+:root[data-theme="dark"] body, :root[data-theme="auto"] body {
+  background:
+    radial-gradient(900px 420px at 85% -120px, color-mix(in srgb, var(--accent-1) 16%, transparent), transparent 70%),
+    radial-gradient(700px 380px at -10% 10%, color-mix(in srgb, var(--accent-2) 8%, transparent), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+.screen { padding-bottom: calc(100px + env(safe-area-inset-bottom)); animation: page-in 0.25s ease-out; }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
+
+.nav { background: color-mix(in srgb, var(--bg) 72%, transparent); }
+.large-title { font-size: 34px; font-weight: 800; letter-spacing: -0.035em; }
+
+/* Karten */
+.section { margin: 22px 0; }
+.section-header { text-transform: none; font-size: 15px; font-weight: 650; color: var(--text); letter-spacing: -0.01em; padding: 0 4px 8px; }
+.section-footer { padding: 8px 4px 0; line-height: 1.4; }
+.group { border-radius: var(--radius); border: 1px solid var(--card-border); box-shadow: var(--shadow); }
+.action-group { border-radius: var(--radius); }
+.row { min-height: 52px; padding: 12px 16px; }
+a.row, button.row { transition: background 0.15s; }
+.row-icon { font-size: 22px; }
+.big-number { font-size: 40px; font-weight: 800; letter-spacing: -0.04em; }
+
+/* Kontostand-Karte mit Verlauf */
+.hero {
+  background: var(--gradient);
+  color: #fff;
+  padding: 20px 20px 18px;
+  position: relative;
+  overflow: hidden;
+}
+.hero::after {
+  content: '';
+  position: absolute;
+  width: 240px; height: 240px;
+  right: -80px; top: -110px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.28), transparent 65%);
+  pointer-events: none;
+}
+.hero .muted { color: rgba(255, 255, 255, 0.78); }
+.hero .link-text { color: #fff; font-weight: 600; }
+.hero .negative { color: #ffe0e4; font-weight: 700; }
+.hero-forecast { border-top: 1px solid rgba(255, 255, 255, 0.25); }
+.hero-forecast b { font-size: 19px; }
+.group:has(> .hero) { border: 0; box-shadow: 0 14px 40px color-mix(in srgb, var(--accent-1) 35%, transparent); }
+
+/* Schaltflächen */
+.btn { border-radius: 14px; padding: 13px 20px; }
+.btn.primary { background: var(--gradient); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent-1) 35%, transparent); }
+.icon-btn { background: color-mix(in srgb, var(--tint) 16%, transparent); }
+
+/* Segmente als Pillen */
+.segmented { border-radius: 14px; padding: 3px; }
+.segmented button { border-radius: 11px; padding: 8px 10px; color: var(--muted); transition: background 0.2s, color 0.2s; }
+.segmented button.active { background: var(--gradient); color: #fff; box-shadow: 0 4px 12px color-mix(in srgb, var(--accent-1) 30%, transparent); }
+.toggle input[type="checkbox"]:checked { background: var(--gradient); }
+.search, .filter { border-radius: 14px; padding: 10px 14px; }
+
+/* Schwebende Tab-Leiste */
+.tabbar {
+  left: 12px; right: 12px;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  max-width: 560px; margin: 0 auto;
+  border-radius: 26px;
+  border: 1px solid var(--card-border);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+  padding: 6px;
+}
+.tabbar a { padding: 6px 0 4px; border-radius: 20px; font-weight: 500; transition: background 0.2s, color 0.2s; }
+.tabbar a.active { background: color-mix(in srgb, var(--tint) 16%, transparent); }
+.tabbar svg { width: 24px; height: 24px; }
+.toast { bottom: calc(96px + env(safe-area-inset-bottom)); border-radius: 16px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+
+/* Fortschritt, Diagramme, Häkchen */
+.progress { height: 8px; border-radius: 4px; }
+.progress-fill { border-radius: 4px; }
+.balance-chart .line { stroke-width: 2.5; }
+.check.booked { background: var(--gradient); border-color: transparent; color: #fff; }
+.sheet-header { border-bottom-color: var(--card-border); }
+.balance-chart .line { stroke: url(#bc-stroke); }
+.balance-chart .area { fill: url(#bc-fill); stroke: none; }
+.balance-chart .dot { fill: var(--accent-2); }
+
+/* ================= Bewegung ================= */
+
+/* Kontostand-Karte: Verlauf fließt langsam, Lichtfleck schwebt */
+.hero { background: linear-gradient(120deg, var(--accent-1), #5b7cff, var(--accent-2), #8a5cff); background-size: 300% 300%; animation: hero-flow 14s ease-in-out infinite; }
+@keyframes hero-flow { 0%, 100% { background-position: 0% 40%; } 50% { background-position: 100% 60%; } }
+.hero::after { animation: hero-glow 9s ease-in-out infinite; }
+@keyframes hero-glow { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(-70px, 40px) scale(1.25); } }
+.big-number { font-variant-numeric: tabular-nums; }
+
+/* Karten und Zeilen blenden gestaffelt ein */
+.screen .section { animation: rise 0.45s cubic-bezier(.2, .8, .2, 1) both; }
+.screen .section:nth-child(2) { animation-delay: 0.04s; }
+.screen .section:nth-child(3) { animation-delay: 0.08s; }
+.screen .section:nth-child(4) { animation-delay: 0.12s; }
+.screen .section:nth-child(5) { animation-delay: 0.16s; }
+.screen .section:nth-child(n+6) { animation-delay: 0.2s; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+
+/* Antippen: leicht eindrücken */
+a.row, button.row, .btn, .icon-btn, .tabbar a, .segmented button { transition: transform 0.12s ease, background 0.2s, color 0.2s; }
+a.row:active, button.row:active { transform: scale(0.985); }
+.btn:active, .icon-btn:active, .tabbar a:active, .segmented button:active { transform: scale(0.94); }
+a.hero:active { transform: scale(0.98); }
+.tabbar a.active svg { animation: pop 0.35s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes pop { 0% { transform: scale(0.8); } 100% { transform: scale(1); } }
+
+/* Diagramm zeichnet sich */
+.balance-chart .line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1.1s cubic-bezier(.4, 0, .2, 1) 0.15s forwards; }
+.balance-chart .area { animation: fade-in 0.8s ease 0.6s both; }
+.balance-chart .dot { animation: fade-in 0.3s ease 1.1s both; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+
+/* Fortschrittsbalken füllen sich */
+.progress-fill { transform-origin: left; animation: grow-x 0.9s cubic-bezier(.2, .8, .2, 1) 0.15s both; }
+@keyframes grow-x { from { transform: scaleX(0); } }
+
+/* Häkchen springt beim Abhaken */
+.check.checked, .check.booked { animation: pop 0.35s cubic-bezier(.3, 1.6, .5, 1); }
+
+/* Wer Bewegung reduziert hat (iOS: Bedienungshilfen), bekommt keine Animationen */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .balance-chart .line { stroke-dashoffset: 0; }
+}

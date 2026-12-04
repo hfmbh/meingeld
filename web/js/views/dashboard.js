@@ -47,7 +47,7 @@ export function Dashboard() {
     return html`
       <${Page} title="Übersicht">
         <${InstallHint} />
-        <${Empty} icon="🏦" title="Willkommen bei MeinGeld"
+        <${Empty} icon="🏦" title="Willkommen bei QuantumCash"
           text="Lege ein Konto an und importiere deine Umsätze als CSV-Datei aus dem Online-Banking – oder trage sie selbst ein. Alle Daten bleiben auf diesem Gerät.">
           <button class="btn primary" onClick=${() => openSheet(ImportSheet, {})}>Umsätze importieren (CSV oder PDF)</button>
           <button class="btn" onClick=${() => openSheet(AccountEditor, {})}>Konto anlegen</button>

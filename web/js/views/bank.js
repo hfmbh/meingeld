@@ -287,7 +287,7 @@ export function BankCodeSheet({ close, code: initial = '' }) {
 function BankCodeHandoverSheet({ close, code }) {
   return html`
     <${Sheet} title="Freigabe erhalten" close=${() => close()} cancelLabel="Fertig">
-      <${Section} footer="Die Bank hat in den Browser statt in die App zurückgeleitet. Kopiere den Code, öffne MeinGeld vom Home-Bildschirm und füge ihn unter Konten → Bankverbindung → „Freigabe-Code einfügen“ ein. Der Code ist nur wenige Minuten gültig.">
+      <${Section} footer="Die Bank hat in den Browser statt in die App zurückgeleitet. Kopiere den Code, öffne QuantumCash vom Home-Bildschirm und füge ihn unter Konten → Bankverbindung → „Freigabe-Code einfügen“ ein. Der Code ist nur wenige Minuten gültig.">
         <div class="row mono small" style="word-break: break-all">${code}</div>
         <${Row} onClick=${() => copy(code, 'Code')} chevron=${false}><span class="grow link-text">Code kopieren</span><//>
       <//>
