@@ -110,7 +110,7 @@ function DaySheet({ close, day, profile }) {
           <${AmountInput} label="Pause (Minuten)" value=${e.pauseMin} onChange=${(v) => set({ pauseMin: v ?? 0 })} />
         <//>`}
       ${e.kind === 'schicht' && html`
-        <${Section} header="Schicht" footer="Schicht getauscht? Dann hier Spät oder Nacht wählen.">
+        <${Section} header="Schicht" footer="Ausnahmsweise Spät- oder Nachtschicht? Dann hier wählen.">
           <div class="row"><${Segmented} value=${types.find((t) => t.start === e.from && t.end === e.to)?.name}
             onChange=${(name) => { const t = types.find((x) => x.name === name); set({ from: t.start, to: t.end, pauseMin: t.pauseMin ?? 30 }); }}
             options=${types.map((t) => ({ value: t.name, label: t.name }))} /></div>

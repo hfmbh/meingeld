@@ -420,9 +420,9 @@ export const DEFAULT_PROFILE = {
   rhythm: { start: '2026-12-09', work: 6, off: 4, shift: { start: '05:30', end: '13:45', pauseMin: 30 } },
   // Vorlagen für Mehrarbeit
   shiftTypes: [
-    { name: 'Früh', start: '05:30', end: '13:45', pauseMin: 30 },
-    { name: 'Spät', start: '13:30', end: '21:45', pauseMin: 30 },
-    { name: 'Nacht', start: '21:30', end: '05:45', pauseMin: 30 },
+    { name: 'Tag', start: '05:30', end: '13:45', pauseMin: 30 },
+    { name: 'Spät', start: '14:00', end: '22:00', pauseMin: 30 },
+    { name: 'Nacht', start: '22:00', end: '06:00', pauseMin: 30 },
   ],
   fixed: [{ name: 'Grundgehalt', amount: 0 }],
   stundenBasis: 0,
