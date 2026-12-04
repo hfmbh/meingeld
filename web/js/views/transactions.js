@@ -1,7 +1,7 @@
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { Amount, CategoryIcon, ProgressBar, Empty, Labeled, Page, Row, Section, Segmented, Select, Sheet, TextInput, AmountInput, DateInput, Toggle } from '../components.js';
 import { CATEGORIES, category } from '../logic/categories.js';
-import { categorize } from '../logic/categorizer.js';
+import { categorize, merchantIcon } from '../logic/categorizer.js';
 import { displayName } from '../logic/detector.js';
 import { detectUtility } from '../logic/invoice.js';
 import {
@@ -26,7 +26,7 @@ export function TransactionRow({ t, showDate = false }) {
   const hasReceipt = state.receipts.some((r) => r.transactionId === t.id);
   return html`
     <${Row} href=${link('umsatz', t.id)} chevron=${false} className=${`tx-row ${t.planned ? 'tx-future' : ''}`}>
-      <${CategoryIcon} id=${t.category} size=${40} />
+      <${CategoryIcon} id=${t.category} size=${40} icon=${merchantIcon(t.counterparty, t.purpose) || undefined} />
       <span class="grow ellipsis">
         <span class="ellipsis tx-title">${transactionTitle(t)}</span>
         <span class="tx-sub ellipsis">${showDate ? `${fmtDate(t.date)} · ` : ''}${t.contractId ? html`<span class="tx-chip">Vertrag</span>` : ''}${category(t.category).name}${hasReceipt ? ' · 📎' : ''}</span>
@@ -39,7 +39,7 @@ export function TransactionRow({ t, showDate = false }) {
 function PlannedRow({ item }) {
   return html`
     <${Row} href=${item.href} chevron=${false} className="tx-row tx-future">
-      <${CategoryIcon} id=${item.category} size=${40} />
+      <${CategoryIcon} id=${item.category} size=${40} icon=${merchantIcon(item.name) || undefined} />
       <span class="grow ellipsis">
         <span class="ellipsis tx-title">${item.name}</span>
         <span class="tx-sub ellipsis">${item.kind === 'contract' ? html`<span class="tx-chip">Vertrag</span>` : html`<span class="tx-chip">geplant</span>`}${category(item.category).name}</span>
@@ -248,7 +248,7 @@ export function TransactionDetail({ id }) {
       actions=${html`<button class="link" onClick=${() => openSheet(TransactionEditor, { transaction: t })}>Bearbeiten</button>`}>
       <${Section}>
         <div class="row stack center">
-          <${CategoryIcon} id=${t.category} size=${56} />
+          <${CategoryIcon} id=${t.category} size=${56} icon=${merchantIcon(t.counterparty, t.purpose) || undefined} />
           <b>${transactionTitle(t)}</b>
           <span class="big-number"><${Amount} value=${t.amount} /></span>
           <span class="muted small">${fmtDay(t.date)} ${t.date.slice(0, 4)}</span>

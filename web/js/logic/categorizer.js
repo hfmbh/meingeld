@@ -78,3 +78,73 @@ export function categorize(counterparty, purpose, amount, learnedRules = {}) {
   }
   return amount >= 0 ? 'sonstigeEinnahmen' : 'sonstiges';
 }
+
+// ---------- Symbole nach Art des Geschäfts ----------
+// Genauer als das Kategorie-Symbol (z. B. ⛽ statt 🚗). Läuft lokal, es werden keine Logos geladen.
+const ICON_RULES = [
+  ['⛽', ['=total', 'totalenergies', 'aral', 'shell', 'esso', '=jet', '=orlen', '=agip', '=eni', '=avia', '=hem', '=q1', '=bft', '=tamoil', 'tankstelle', 'tankst', 'tank & rast', 'autohof', 'star tankstelle']],
+  ['🧽', ['carwash', 'car wash', 'waschstraße', 'waschstrasse', 'waschanlage', 'mr. wash', 'mr wash', 'autowäsche']],
+  ['🅿️', ['parkhaus', 'parken', 'apcoa', 'contipark', 'easypark', 'parkautomat', 'parkschein', 'parkticket']],
+  ['🔌', ['ladesäule', 'ionity', 'ewe go', 'enbw mobility', 'elektroauto']],
+  ['🔧', ['werkstatt', 'atu', 'pitstop', 'vergölst', 'euromaster', 'reifen', 'autoteile', 'autohaus', 'tüv', 'dekra']],
+  ['🚆', ['deutsche bahn', 'db vertrieb', 'db fernverkehr', 'db regio', 'db bahn', 'flixtrain', 'abellio', 'eurobahn', 'national express', '=vias', 'deutschlandticket']],
+  ['🚌', ['=dvg', 'verkehrsgesellschaft', 'verkehrsbetriebe', 'ruhrbahn', 'rheinbahn', 'bogestra', '=bvg', '=mvv', '=hvv', '=rmv', '=vrr', '=kvb', 'flixbus']],
+  ['🚕', ['=uber', 'free now', 'freenow', '=bolt', 'taxi']],
+  ['✈️', ['lufthansa', 'ryanair', 'eurowings', 'easyjet', 'condor', 'flughafen']],
+  ['🏨', ['booking.com', 'airbnb', 'hotel', 'hostel', 'ferienwohnung']],
+  ['🥖', ['bäckerei', 'baeckerei', 'backwerk', 'back-factory', 'backfactory', '=kamps', 'ditsch', 'lila bäcker', 'mr. baker', 'mr baker', 'malzers', 'backhaus', 'konditorei']],
+  ['🥩', ['metzgerei', 'fleischerei']],
+  ['🥤', ['getränkemarkt', 'getraenkemarkt', 'trinkgut', 'hol ab', 'getränke', 'getraenke']],
+  ['🥙', ['döner', 'doener', 'kebap', 'kebab', 'imbiss', 'lokanta', 'grillhaus']],
+  ['🍕', ['pizza', 'pizzeria', 'domino', 'trattoria', 'ristorante', 'losteria', "l'osteria", 'vapiano']],
+  ['🍔', ['mcdonalds', "mcdonald's", 'burger king', '=burger', 'five guys', '=kfc', 'peter pane', 'hans im glück']],
+  ['🍣', ['sushi']],
+  ['🐟', ['nordsee']],
+  ['☕', ['starbucks', 'coffee', 'café', '=cafe', 'balzac', 'tchibo', 'dunkin', 'tim hortons']],
+  ['🍦', ['eiscafe', 'eiscafé', 'gelateria']],
+  ['🛵', ['lieferando', '=wolt', 'uber eats', 'foodora', 'just eat']],
+  ['🏪', ['kiosk', 'trinkhalle']],
+  ['💊', ['apotheke', 'docmorris', 'shop apotheke', 'apotal']],
+  ['🦷', ['zahnarzt', 'zahnklinik', 'dental', 'kieferorthop']],
+  ['👓', ['optiker', 'fielmann', 'apollo optik', 'mister spex', 'brille']],
+  ['🩺', ['arzt', 'praxis', 'klinik', 'krankenhaus', '=mvz', 'radiologie', 'physiotherapie']],
+  ['🔨', ['baumarkt', '=obi', 'hornbach', 'bauhaus', '=toom', 'hagebau', 'hellweg']],
+  ['🛋️', ['ikea', '=poco', '=roller', 'xxxlutz', 'höffner', 'mömax', '=jysk', 'sconto', 'dänisches bettenlager']],
+  ['🐾', ['fressnapf', 'zooplus', 'futterhaus']],
+  ['🌷', ['=blumen', 'gartencenter', 'dehner']],
+  ['📦', ['amazon', '=amzn', 'aliexpress', 'temu', 'shein', 'wish.com', 'ebay', 'kleinanzeigen', '=otto']],
+  ['📱', ['mediamarkt', 'media markt', 'saturn', 'euronics', '=expert', 'conrad', 'notebooksbilliger', 'cyberport', 'alternate', 'apple store', 'handyshop', 'gamestop']],
+  ['👟', ['deichmann', 'snipes', 'foot locker', 'jd sports', '=nike', 'adidas', '=puma']],
+  ['👕', ['h&m', '=zara', 'primark', 'c&a', 'takko', 'ernsting', '=nkd', 'new yorker', 'zalando', 'about you', 'bonprix', '=mango', 'jack & jones', 'peek & cloppenburg', 'tk maxx', 'kik', 'pepco', 'sinsay', 'reserved']],
+  ['🧸', ['smyths', 'mytoys', 'rofu', 'babymarkt']],
+  ['📚', ['thalia', 'hugendubel', 'buchhandlung']],
+  ['💍', ['juwelier', '=christ', 'pandora']],
+  ['💳', ['paypal', 'klarna']],
+  ['🏧', ['geldautomat', 'bargeld', '=atm', 'bargeldauszahlung']],
+  ['🏋️', ['mcfit', 'fitx', 'clever fit', 'fitnessstudio', 'fitness', 'urban sports']],
+  ['🏊', ['therme', 'freizeitbad', 'hallenbad', 'freibad', 'schwimmbad', 'sauna']],
+  ['🎬', ['kino', 'cinemaxx', 'cineplex', '=uci']],
+  ['🎟️', ['eventim', 'ticketmaster', 'stadion', 'konzert', 'theater', 'museum', 'zoo', 'freizeitpark', 'phantasialand', 'movie park']],
+  ['🍀', ['lotto', 'westlotto']],
+  ['🎮', ['steam', 'playstation', 'nintendo', 'xbox']],
+  ['🎵', ['spotify', 'deezer', 'apple music']],
+  ['📺', ['netflix', 'disney', '=dazn', 'sky deutschland', 'prime video', 'youtube', 'rtl+', 'joyn', 'paramount']],
+  ['⚡', ['stadtwerke', 'strom', 'e.on', '=eon', 'vattenfall', 'enbw', '=rwe', 'tibber', 'ostrom', 'lichtblick', 'yello', 'naturstrom']],
+  ['📡', ['rundfunk', 'beitragsservice', 'ard zdf']],
+  ['🏛️', ['finanzamt', 'stadtkasse', 'stadt duisburg', 'gemeindekasse', 'bundeskasse', 'hauptzollamt', 'bundesagentur']],
+  ['🤲', ['spende', 'unicef', 'caritas', 'diakonie', 'rotes kreuz', '=drk']],
+];
+const ICONS = ICON_RULES.map(([icon, keys]) => ({ icon, keywords: rule('', keys).keywords }));
+
+/** Symbol für Empfänger/Zweck (oder null, dann gilt das Kategorie-Symbol) */
+export function merchantIcon(counterparty, purpose = null) {
+  const text = normalize([counterparty, purpose].filter(Boolean).join(' '));
+  if (!text.trim()) return null;
+  // erst nur der Empfänger, dann mit Verwendungszweck (der nennt oft andere Firmen)
+  const name = normalize(counterparty || '');
+  for (const t of [name, text]) {
+    if (!t.trim()) continue;
+    for (const r of ICONS) if (r.keywords.some((k) => matches(k, t))) return r.icon;
+  }
+  return null;
+}

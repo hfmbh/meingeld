@@ -1,6 +1,7 @@
 // Wiederverwendbare Bausteine im Stil einer iPhone-App.
 
 import { html, useEffect, useState } from './lib.js';
+import { merchantIcon } from './logic/categorizer.js';
 import { category, utilityKind } from './logic/categories.js';
 import { back } from './ui.js';
 import { euro, fmtInputNumber, parseInputNumber, sum } from './util.js';
@@ -64,7 +65,7 @@ export function CategoryIcon({ id, size = 36, icon, color }) {
 
 export function ContractIcon({ contract, size = 36 }) {
   const u = utilityKind(contract.utilityKind);
-  return html`<${CategoryIcon} id=${contract.category} size=${size} icon=${u?.icon} />`;
+  return html`<${CategoryIcon} id=${contract.category} size=${size} icon=${u?.icon || merchantIcon(contract.provider || contract.name) || undefined} />`;
 }
 
 export function Amount({ value, className = '' }) {

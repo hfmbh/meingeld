@@ -734,3 +734,11 @@ test('Weitere Geschäfte: Tankstellen, Discounter, Waschstraße, ganze Wörter',
   assert.equal(c('Christine Beispiel'), 'sonstiges');
   assert.notEqual(c('Duisburger Verkehrsgesellschaft'), 'restaurant');
 });
+
+test('Symbole nach Art des Geschäfts', async () => {
+  const { merchantIcon } = await import('../web/js/logic/categorizer.js');
+  assert.equal(merchantIcon('TOTAL SERVICE STATION/Duisburg'), '⛽');
+  assert.equal(merchantIcon('Beispiel Carwash'), '🧽');
+  assert.equal(merchantIcon('Döner Haus'), '🥙');
+  assert.equal(merchantIcon('Christine Beispiel'), null);
+});
