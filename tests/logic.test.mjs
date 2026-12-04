@@ -753,3 +753,19 @@ test('Firmenlogos: bekannte Geschäfte → Webadresse', async () => {
   assert.equal(merchantDomain('Gutachten Totalschaden'), null);
   assert.equal(logoUrl('kodi.de'), 'https://icons.duckduckgo.com/ip3/kodi.de.ico');
 });
+
+test('gleicher Empfänger, gleicher Betrag, zwei Nummern: zwei Reihen (erfundene Daten)', async () => {
+  const { detect, inSeries } = await import('../web/js/logic/detector.js');
+  const pay = (date, nr, i) => ({ id: `${date}-${nr}-${i}`, date, amount: -4.62, counterparty: 'Musterstadt Betriebe', purpose: `Strassenreinigung Kassenzeichen ${nr} Beleg ${date.replace(/-/g, '')}${i}`, category: 'nebenkosten' });
+  const list = [];
+  for (const d of ['2026-02-16', '2026-05-15', '2026-08-17', '2026-11-16']) { list.push(pay(d, '111.222.333', 1), pay(d, '444.555.666', 2)); }
+  const found = detect(list, '2026-12-04');
+  assert.equal(found.length, 2);
+  assert.deepEqual(found.map((f) => f.ref).sort(), ['111222333', '444555666']);
+  assert.ok(found.every((f) => f.interval === 'quarterly' && f.paymentIds.length === 4));
+  const a = found.find((f) => f.ref === '111222333');
+  assert.ok(inSeries(list[0], a) && !inSeries(list[1], a));
+  // Ohne Zahlungen am selben Tag bleibt alles wie bisher (eine Reihe)
+  const single = detect(list.filter((p) => p.id.endsWith('1')), '2026-12-04');
+  assert.equal(single.length, 1); assert.equal(single[0].ref, null);
+});

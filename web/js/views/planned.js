@@ -17,6 +17,7 @@ import { chooseAction, link, toast } from '../ui.js';
 import { bankLinkedAccountIds } from '../bank.js';
 import { addDays, addMonths, daysBetween, euro, fmtDate, fmtMonth, monthKey, startOfMonth, sum, today } from '../util.js';
 import { budgetInput } from './forecast.js';
+import { coverAccounts, coverPlanItems, isCoverFlow, toggleCover } from './cover.js';
 import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 
 const monthEnd = (key) => addDays(startOfMonth(addMonths(`${key}-01`, 1)), -1);
@@ -58,8 +59,11 @@ export function monthPlan(key, accountId = selectedAccountId()) {
   const recurring = [...detect(real, now).map((d) => ({ ...d, sign: -1 })), ...detectIncome(real, now).map((d) => ({ ...d, sign: 1 }))];
   // Umbuchungen zwischen den gewählten eigenen Konten nicht als Zahlung zeigen
   const ownIbans = new Set(selectedAccounts(accountId).filter((a) => a?.iban).map((a) => a.iban.replace(/\s/g, '').toUpperCase()));
+  const coverPair = coverAccounts();
   for (const d of recurring) {
     if (d.counterpartyIban && ownIbans.has(d.counterpartyIban.toUpperCase())) continue;
+    // Umbuchung mit dem Gehalt kommt unten als eigener Vorschlag
+    if (coverPair.some((a) => isCoverFlow(d, a))) continue;
     const tol = tolerance(d.interval);
     const dates = dueDates({ anchor: d.lastDate, intervalId: d.interval, from, to });
     if (!dates.length) continue;
@@ -96,9 +100,12 @@ export function monthPlan(key, accountId = selectedAccountId()) {
     });
   }
 
+  // 4. Umbuchung mit dem Gehalt aufs Ausgabenkonto (Vorschlag)
+  items.push(...coverPlanItems(key, new Set(selectedAccounts(accountId).filter(Boolean).map((a) => a.id))));
+
   // Konten mit Bankverbindung: Umsätze kommen automatisch, dort wird nicht abgehakt
   const linked = bankLinkedAccountIds();
-  for (const i of items) i.auto = !!i.accountId && linked.has(i.accountId);
+  for (const i of items) i.auto = i.kind !== 'cover' && !!i.accountId && linked.has(i.accountId);
   return items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
@@ -119,9 +126,18 @@ async function toggle(item) {
     toast('Wird automatisch von der Bank abgerufen');
     return;
   }
+  if (item.status === 'checked' && item.kind === 'cover') {
+    toggleCover(item.cover);
+    toast(`Haken bei ${item.name} entfernt`);
+    return;
+  }
   if (item.status === 'checked') {
     deleteTransaction(item.payment);
     toast(`Haken bei ${item.name} entfernt`);
+    return;
+  }
+  if (item.kind === 'cover') {
+    toast(toggleCover(item.cover) ? `${item.name} abgehakt` : `Haken bei ${item.name} entfernt`);
     return;
   }
   if (item.kind === 'refund') {
@@ -153,7 +169,7 @@ async function toggle(item) {
   else markPaidRecurring(item.recurring, item.date, accountId, item.amount);
 }
 
-const KIND_TEXT = { contract: '', standingOrder: 'Dauerauftrag · ', recurring: 'regelmäßig · ', refund: 'Erstattung erwartet · ' };
+const KIND_TEXT = { contract: '', standingOrder: 'Dauerauftrag · ', recurring: 'regelmäßig · ', refund: 'Erstattung erwartet · ', cover: 'Vorschlag mit dem Gehalt · ' };
 const STATUS_TEXT = {
   booked: (i) => `gebucht am ${fmtDate(i.payment.date)}`,
   checked: (i) => `abgehakt · fällig ${fmtDate(i.date)}`,

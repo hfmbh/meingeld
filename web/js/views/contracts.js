@@ -104,14 +104,16 @@ export function ContractRow({ c, onClick }) {
   const terms = contractTerms(c);
   const receipts = receiptsOfContract(c.id).length;
   const loan = loanStatus(c);
-  const sub = (loan
+  const income = category(c.category).income;
+  const next = income ? nextPayment(c) : null;
+  const sub = income ? [interval(c.interval).name, next && `nächste ${fmtDate(next)}`, c.salaryCalculator && 'aus dem Gehaltsrechner'].filter(Boolean).join(' · ') : (loan
     ? [loan.count ? `Rate ${Math.min(loan.paidCount, loan.count)} von ${loan.count}` : 'Kredit', loan.remaining !== null && `Restschuld ${euro(loan.remaining)}`]
     : [interval(c.interval).name, c.contractNumber && `Nr. ${c.contractNumber}`, termsSubtitle(terms)]).filter(Boolean).join(' · ');
   return html`
     <${Row} href=${onClick ? undefined : link('vertrag', c.id)} onClick=${onClick}>
       <${ContractIcon} contract=${c} />
       <span class="grow ellipsis"><span class="ellipsis">${c.name}</span><span class="muted small ellipsis">${sub}</span></span>
-      <span class="right"><span class="num">${euro(c.amount)}</span>${receipts > 0 && html`<br /><span class="muted small">📎 ${receipts}</span>`}</span>
+      <span class="right"><span class=${`num ${income ? 'positive' : ''}`}>${income ? '+' : ''}${euro(c.amount)}</span>${receipts > 0 && html`<br /><span class="muted small">📎 ${receipts}</span>`}</span>
     <//>`;
 }
 
@@ -140,7 +142,10 @@ export function ContractsList() {
   const dismissed = new Set(setting('dismissedSuggestions', []));
   const accountId = selectedAccountId();
   const mine = state.contracts.filter((c) => contractInSelection(c, accountId));
-  const active = mine.filter(contractActive);
+  const activeAll = mine.filter(contractActive);
+  // Einnahmen (z. B. Gehalt) sind keine Fixkosten: eigener Abschnitt, nicht in der Summe
+  const incomes = activeAll.filter((c) => category(c.category).income);
+  const active = activeAll.filter((c) => !category(c.category).income);
   const ended = mine.filter((c) => !contractActive(c));
   const free = state.transactions.filter((t) => inSelection(t, accountId) && !t.contractId);
   const suggestions = detect(free).filter((s) => !dismissed.has(s.key));
@@ -154,7 +159,10 @@ export function ContractsList() {
   const openReceipts = state.receipts.filter((r) => !r.contractId || (!r.transactionId && r.kind !== 'contract')).length;
   const dismiss = (s) => setSetting('dismissedSuggestions', [...dismissed, s.key]);
   const adopt = (s) => openSheet(ContractEditor, {
-    prefill: { name: s.plate ? `${s.name} ${s.plate}` : s.name, provider: s.name, category: s.category, amount: s.lastAmount, interval: s.interval, utilityKind: detectUtility(s.name), accountId, plate: s.plate || '' },
+    prefill: {
+      name: s.plate ? `${s.name} ${s.plate}` : s.ref ? `${s.name} ${s.ref}` : s.name, provider: s.name, category: s.category, amount: s.lastAmount, interval: s.interval,
+      utilityKind: detectUtility(`${s.name} ${s.purpose || ''}`), accountId, plate: s.plate || '', contractNumber: s.ref || '',
+    },
     paymentIds: s.paymentIds,
   });
 
@@ -195,12 +203,17 @@ export function ContractsList() {
           ${g.items.map((c) => html`<${ContractRow} c=${c} />`)}
         <//>`)}
 
+      ${incomes.length > 0 && html`
+        <${Section} header=${html`<span class="split"><span>Einnahmen</span><span class="num positive">+${euro(sum(incomes.map(contractMonthly)))} / Monat</span></span>`}>
+          ${incomes.map((c) => html`<${ContractRow} c=${c} />`)}
+        <//>`}
+
       ${suggestions.length > 0 && html`
         <${Section} header="Erkannte wiederkehrende Zahlungen" footer="Tippe auf ＋, um daraus einen Vertrag zu machen und Laufzeit und Vertragsnummer zu ergänzen.">
           ${suggestions.map((s) => html`
             <div class="row">
               <${CategoryIcon} id=${s.category} size=${32} />
-              <span class="grow ellipsis"><span class="ellipsis">${s.name}${s.plate ? ` · 🚗 ${s.plate}` : ''}</span><span class="muted small">${s.standingOrder ? 'Dauerauftrag · ' : ''}${interval(s.interval).name} · ${s.paymentIds.length} Zahlungen · ${euro(s.lastAmount)}</span></span>
+              <span class="grow ellipsis"><span class="ellipsis">${s.name}${s.plate ? ` · 🚗 ${s.plate}` : ''}${s.ref ? ` · Nr. ${s.ref}` : ''}</span><span class="muted small">${s.standingOrder ? 'Dauerauftrag · ' : ''}${interval(s.interval).name} · ${s.paymentIds.length} Zahlungen · ${euro(s.lastAmount)}</span></span>
               <button class="icon-btn small" aria-label="Ausblenden" title="Kein Vertrag" onClick=${() => dismiss(s)}>✕</button>
               <button class="icon-btn" aria-label=${`${s.name} als Vertrag anlegen`} onClick=${() => adopt(s)}>＋</button>
             </div>`)}

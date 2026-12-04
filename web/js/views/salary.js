@@ -2,6 +2,7 @@
 // und überträgt es als erwartetes Gehalt (Vertrag „Gehalt“ mit Zahlungsplan) in QuantumCash.
 // Das Gehaltsprofil liegt nur auf dem Gerät (Einstellung "salaryProfile"), Anpassungen pro Monat in "salaryMonths".
 
+import { coverFor, coverSettings } from './cover.js';
 import { html, useState } from '../lib.js';
 import { AmountInput, Labeled, Page, Row, Section, Segmented, Select, Sheet, TextInput, Toggle } from '../components.js';
 import { applyProposals, comparePayslip, hourDiffs, parsePayslip, slipRecord } from '../logic/payslip.js';
@@ -70,6 +71,14 @@ export async function transferSalary(profile, fromKey = monthKey(today())) {
 }
 
 // ---------- Ansicht ----------
+
+/** Vorschlag für die Umbuchung aufs Ausgabenkonto am Gehaltstag */
+function CoverRow({ date }) {
+  if (!coverSettings()) return html`<${Row} href="#/umbuchung"><span class="grow link-text">Umbuchung aufs Ausgabenkonto einrichten</span><//>`;
+  const c = coverFor(date);
+  if (!c) return null;
+  return html`<${Row} href="#/umbuchung"><span class="grow">Umbuchung an ${c.target.name}<br /><span class="muted small">${c.status === 'booked' ? 'überwiesen' : c.status === 'checked' ? 'abgehakt' : 'Vorschlag'} am ${fmtDate(c.date)}</span></span><span class="num">${euro(c.amount)}</span><//>`;
+}
 
 const SHORT = { schicht: 'FS', frei: '', urlaub: 'U', krank: 'K', krankOhneAu: 'K', mehrarbeit: 'MA', mak: 'MAK', taf: 'TAF' };
 const dayLabel = (d) => {
@@ -333,6 +342,7 @@ export function Salary() {
         <div class="row"><b class="grow">Netto</b><b class="num">${euro(r.netto)}</b></div>
         ${r.abzuege.map((a) => html`<${Labeled} label=${a.name} value=${`−${euro(a.amount)}`} />`)}
         <div class="row"><b class="grow">Auszahlung aufs Konto</b><b class="num positive">${euro(r.auszahlung)}</b></div>
+        <${CoverRow} date=${r.payday} />
       <//>
 
       <${Section}>
