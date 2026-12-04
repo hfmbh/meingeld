@@ -38,7 +38,7 @@ Nach dem ersten Öffnen funktioniert die App auch offline. Die Texterkennung lä
 
 ### Gehaltsrechner
 *Übersicht → Gehaltsrechner*: berechnet das Gehalt eines Monats aus einem festen **Schichtrhythmus** (z. B. 6 Tage Frühschicht, 4 Tage frei).
-- Kalender pro Monat: Schichttage, Wochenenden und Feiertage (je Bundesland) werden automatisch erkannt; Urlaub, Krankheit und Zusatzschichten lassen sich antippen.
+- Kalender pro Monat mit den Standardschichten; Wochenenden und Feiertage (je Bundesland) werden erkannt. Antippen eines Tages: Arbeitstage als Urlaub, Krank (mit/ohne AU), mit Mehrarbeit nach Schichtende oder Bereitschaft; freie Tage als Mehrarbeit (Früh/Spät/Nacht oder eigene Zeiten).
 - Brutto mit festen Bezügen, Nacht-, Samstags-, Sonntags- und Feiertagszuschlägen (steuerfreier Anteil nach § 3b EStG), Mehrarbeit, Einmalzahlungen.
 - Netto mit **Lohnsteuer nach dem amtlichen Programmablaufplan 2026**, Soli, Kirchensteuer, Renten-, Arbeitslosen-, Kranken- und Pflegeversicherung (auch freiwillig versichert mit Arbeitgeberzuschuss).
 - **„An QuantumCash übertragen“** legt das erwartete Gehalt als Vertrag „Gehalt“ mit Zahlungsplan an. Es erscheint im Zahlungsplan und in der Vorschau, und das echte Gehalt wird beim Eingang zugeordnet.

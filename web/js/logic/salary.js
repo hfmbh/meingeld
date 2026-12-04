@@ -49,7 +49,7 @@ export function isShiftDay(iso, rhythm) {
 
 const minutes = (hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); return h * 60 + (m || 0); };
 
-/** Stunden einer Schicht: bezahlt, davon Nacht (00–06 und 20–24 Uhr) und Tag; die Pause wird vom Tagesteil abgezogen */
+/** Stunden einer Schicht: bezahlt, davon Nacht (22–06 Uhr) und Tag; die Pause wird vom Tagesteil abgezogen */
 export function shiftHours(shift) {
   let start = minutes(shift.start);
   let end = minutes(shift.end);
@@ -57,11 +57,14 @@ export function shiftHours(shift) {
   let night = 0;
   for (let t = start; t < end; t++) {
     const mod = t % (24 * 60);
-    if (mod < 6 * 60 || mod >= 20 * 60) night++;
+    if (mod < 6 * 60 || mod >= 22 * 60) night++;
   }
-  const total = (end - start - (shift.pauseMin || 0)) / 60;
-  const nightH = night / 60;
-  return { total, night: nightH, day: total - nightH };
+  const pause = shift.pauseMin || 0;
+  const day = end - start - night;
+  // Pause vom Tagesteil abziehen, bei reinen Nachtschichten von der Nacht
+  const dayMin = day >= pause ? day - pause : 0;
+  const nightMin = day >= pause ? night : night - (pause - day);
+  return { total: (dayMin + nightMin) / 60, night: nightMin / 60, day: dayMin / 60 };
 }
 
 // ---------- Monat ----------
@@ -70,9 +73,17 @@ export const DAY_KINDS = {
   schicht: 'Schicht',
   frei: 'Frei',
   urlaub: 'Urlaub',
-  krank: 'Krank',
-  extra: 'Zusatzschicht',
+  krank: 'Krank (mit AU)',
+  krankOhneAu: 'Krank ohne AU',
+  mehrarbeit: 'Mehrarbeit',
 };
+
+/** Eintrag eines Tages vereinheitlichen: früher nur die Art als Text, jetzt { kind, from, to, pauseMin, extraHours, bereitschaft } */
+export function dayEntry(value) {
+  if (!value) return {};
+  if (typeof value === 'string') return value === 'extra' ? { kind: 'mehrarbeit' } : { kind: value };
+  return value.kind === 'extra' ? { ...value, kind: 'mehrarbeit' } : value;
+}
 
 /** Tage eines Monats mit Art (Schicht/Frei/Urlaub/…), Wochentag und Feiertag */
 export function monthDays(key, profile, overrides = {}) {
@@ -82,7 +93,8 @@ export function monthDays(key, profile, overrides = {}) {
   for (let d = 1; d <= daysInMonth(y, m); d++) {
     const iso = isoFromParts(y, m, d);
     const planned = isShiftDay(iso, profile.rhythm) ? 'schicht' : 'frei';
-    out.push({ date: iso, weekday: weekday(iso), holiday: hol[iso] || null, planned, kind: overrides[iso] || planned });
+    const entry = dayEntry(overrides[iso]);
+    out.push({ ...entry, date: iso, weekday: weekday(iso), holiday: hol[iso] || null, planned, kind: entry.kind || planned });
   }
   return out;
 }
@@ -114,6 +126,91 @@ export function shiftPremiums(day, profile) {
       add('samstag', 'Samstagszuschlag', h.day, z.samstagProStd, 0);
       add('samstagNacht', 'Samstag-Nacht-Zuschlag', h.night, (basis * z.samstagNachtPct) / 100, 0.5);
     }
+  }
+  return lines;
+}
+
+/**
+ * Stunden eines Zeitraums nach Art: tag, nacht (22–06 Uhr), satTag, satNacht, sonntag, feiertag.
+ * Über Mitternacht zählt jede Minute zu ihrem Kalendertag. Die Pause wird vom größten Teil abgezogen.
+ */
+export function classifyHours(date, start, end, pauseMin = 0, state = 'NW') {
+  const s0 = minutes(start);
+  let e0 = minutes(end);
+  if (e0 <= s0) e0 += 24 * 60;
+  const b = { tag: 0, nacht: 0, satTag: 0, satNacht: 0, sonntag: 0, feiertag: 0 };
+  const holCache = {};
+  for (let t = s0; t < e0; t++) {
+    const iso = addDays(date, Math.floor(t / 1440));
+    const y = Number(iso.slice(0, 4));
+    const hol = (holCache[y] ||= holidays(y, state));
+    const mod = t % 1440;
+    const night = mod < 360 || mod >= 1320;
+    const wd = weekday(iso);
+    if (hol[iso]) b.feiertag++;
+    else if (wd === 0) b.sonntag++;
+    else if (wd === 6) b[night ? 'satNacht' : 'satTag']++;
+    else b[night ? 'nacht' : 'tag']++;
+  }
+  const largest = Object.keys(b).reduce((a, k) => (b[k] > b[a] ? k : a), 'tag');
+  b[largest] = Math.max(0, b[largest] - (pauseMin || 0));
+  const out = {};
+  for (const k of Object.keys(b)) out[k] = round2(b[k] / 60);
+  out.total = round2(sum(Object.values(out)));
+  return out;
+}
+
+const endPlus = (hhmm, hours) => {
+  const t = (minutes(hhmm) + Math.round(hours * 60)) % 1440;
+  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+};
+
+/** Mehrarbeit: Grundvergütung je Stunde und Zuschläge (Feiertag, Sonntag, Nacht, sonst tagPct) */
+export function overtimeLines(date, start, end, pauseMin, tagPct, profile) {
+  const h = classifyHours(date, start, end, pauseMin, profile.state || 'NW');
+  if (!(h.total > 0)) return [];
+  const basis = profile.stundenBasis;
+  const z = profile.zuschlaege;
+  const g = Math.min(profile.steuerGrundlohn || basis, 50);
+  const gSv = Math.min(g, 25);
+  const r = (x) => Math.round(x * 100 + 1e-6) / 100;
+  const lines = [];
+  const add = (key, name, hours, rate, freePct = 0) => {
+    if (!(hours > 0) || !(rate > 0)) return;
+    rate = r(rate);
+    const amount = r(hours * rate);
+    lines.push({ key, name, hours, rate, amount, stfrei: r(Math.min(amount, hours * g * freePct)), svfrei: r(Math.min(amount, hours * gSv * freePct)) });
+  };
+  add('maGrund', 'Mehrarbeit (Stunden)', h.total, basis);
+  add('maFeiertag', 'Mehrarbeit Feiertag', h.feiertag, (basis * z.feiertagPct) / 100, 1.25);
+  add('maSonntag', 'Mehrarbeit Sonntag', h.sonntag, (basis * z.sonntagPct) / 100, 0.5);
+  add('maNacht', 'Mehrarbeit Nacht', h.nacht + h.satNacht, (basis * (profile.mehrarbeitNachtPct ?? 50)) / 100, 0.25);
+  add('maTag', `Mehrarbeit ${tagPct} %`, h.tag + h.satTag, (basis * tagPct) / 100, 0);
+  add('maNachtZ', 'Nachtzuschlag Mehrarbeit', h.nacht + h.satNacht, z.nachtProStd, 0.25);
+  return lines;
+}
+
+/** Zeilen eines Tages außer den Zuschlägen der Regelschicht: Mehrarbeit, Verlängerung, Bereitschaft, Urlaub/Krankheit */
+export function dayExtraLines(day, profile) {
+  const shift = profile.rhythm.shift;
+  const lines = [];
+  if (day.kind === 'mehrarbeit') {
+    lines.push(...overtimeLines(day.date, day.from || shift.start, day.to || shift.end, day.pauseMin ?? shift.pauseMin, profile.mehrarbeitFreiPct ?? 50, profile));
+  }
+  if (day.kind === 'schicht' && day.extraHours > 0) {
+    lines.push(...overtimeLines(day.date, shift.end, endPlus(shift.end, day.extraHours), 0, profile.mehrarbeitPct ?? 25, profile));
+  }
+  if (day.bereitschaft > 0) {
+    const b = profile.bereitschaft || {};
+    const sunday = day.holiday || day.weekday === 0;
+    const rate = sunday ? b.so : b.moSa;
+    if (rate > 0) lines.push({ key: sunday ? 'bereitSo' : 'bereitMoSa', name: sunday ? 'Bereitschaft So/Feiertag' : 'Bereitschaft Mo–Sa', hours: day.bereitschaft, rate, amount: round2(day.bereitschaft * rate), stfrei: 0, svfrei: 0 });
+  }
+  if (day.planned === 'schicht' && ['urlaub', 'krank', 'krankOhneAu'].includes(day.kind)) {
+    const hours = shiftHours(shift).total;
+    const urlaub = day.kind === 'urlaub';
+    const rate = urlaub ? (profile.urlaubProStd || profile.abwesenheitProStd) : (profile.krankProStd || profile.abwesenheitProStd);
+    if (rate > 0) lines.push({ key: urlaub ? 'zulageUrlaub' : 'zulageKrank', name: urlaub ? 'Zulage Urlaub (Durchschnitt)' : 'Zulage Krankheit (Durchschnitt)', hours, rate, amount: round2(hours * rate), stfrei: 0, svfrei: 0 });
   }
   return lines;
 }
@@ -153,30 +250,23 @@ export function payday(key, profile) {
  */
 export function calcMonth(key, profile, month = {}) {
   const days = monthDays(key, profile, month.days || {});
-  const h = shiftHours(profile.rhythm.shift);
-  const worked = days.filter((d) => d.kind === 'schicht' || d.kind === 'extra');
-  const absent = days.filter((d) => d.kind === 'urlaub' || d.kind === 'krank');
+  const worked = days.filter((d) => d.kind === 'schicht' || d.kind === 'mehrarbeit');
 
   const lines = [];
   for (const f of profile.fixed || []) {
     if (f.amount) lines.push({ key: 'fix', name: f.name, amount: round2(f.amount), stfrei: 0, svfrei: 0 });
   }
-  lines.push(...group(worked.flatMap((d) => shiftPremiums(d, profile))));
+  lines.push(...group(days.filter((d) => d.kind === 'schicht').flatMap((d) => shiftPremiums(d, profile))));
+  const dayLines = days.flatMap((d) => dayExtraLines(d, profile));
+  lines.push(...group(dayLines));
+  const hasOvertime = dayLines.some((l) => l.key.startsWith('ma'));
+  const hasStandby = dayLines.some((l) => l.key.startsWith('bereit'));
 
-  // Zusatzschichten an freien Tagen: Mehrarbeit (Grundvergütung + Zuschlag)
-  const extraDays = worked.filter((d) => d.kind === 'extra' && d.planned === 'frei');
-  if (extraDays.length) {
-    const hours = extraDays.length * h.total;
-    const rate = round2(profile.stundenBasis * (1 + (profile.mehrarbeitPct ?? 25) / 100));
-    lines.push({ key: 'mehrarbeit', name: 'Mehrarbeit (Zusatzschichten)', hours, rate, amount: round2(hours * rate), stfrei: 0, svfrei: 0 });
-  }
-  // Urlaub/Krankheit an Schichttagen: Durchschnittszulage statt Zuschlägen
-  if (absent.length && profile.abwesenheitProStd > 0) {
-    const hours = absent.filter((d) => d.planned === 'schicht').length * h.total;
-    if (hours > 0) lines.push({ key: 'durchschnitt', name: 'Zulage bei Urlaub/Krankheit', hours, rate: profile.abwesenheitProStd, amount: round2(hours * profile.abwesenheitProStd), stfrei: 0, svfrei: 0 });
-  }
   // Weitere regelmäßige Beträge (z. B. Mehrarbeit, Bereitschaft); pro Monat änderbar
+  const replacedExtras = [];
+  // Pauschalen mit auto: 'mehrarbeit' / 'bereitschaft' entfallen, sobald im Kalender Mehrarbeit bzw. Bereitschaft eingetragen ist
   (profile.extras || []).forEach((e, i) => {
+    if ((e.auto === 'mehrarbeit' && hasOvertime) || (e.auto === 'bereitschaft' && hasStandby)) { replacedExtras.push(i); return; }
     const amount = month.extras?.[i] ?? e.amount;
     if (amount) lines.push({ key: 'extra', name: e.name, amount: round2(amount), stfrei: round2(Math.min(amount, e.stfrei || 0)), svfrei: round2(Math.min(amount, e.svfrei || 0)), editable: i });
   });
@@ -233,7 +323,8 @@ export function calcMonth(key, profile, month = {}) {
     key, days, lines, brutto, laufend, sonstig, stfrei, svfrei, steuerBrutto: round2(steuerLaufend + sonstig), svBrutto: round2(svLaufend + sonstig),
     lst, soli, kist, rv, av, kv, pv, kvGesamt, pvGesamt, kvAg, pvAg, kvFreiwillig: !!sv.freiwillig,
     netto, abzuege, auszahlung, payday: payday(key, profile),
-    shifts: worked.length, sundays: worked.filter((d) => d.weekday === 0 && !d.holiday).length,
+    replacedExtras, shifts: worked.length, overtimeHours: round2(sum(dayLines.filter((l) => l.key === 'maGrund').map((l) => l.hours))),
+    absentDays: days.filter((d) => d.planned === 'schicht' && ['urlaub', 'krank', 'krankOhneAu'].includes(d.kind)).length, sundays: worked.filter((d) => d.weekday === 0 && !d.holiday).length,
     saturdays: worked.filter((d) => d.weekday === 6 && !d.holiday).length, holidaysWorked: worked.filter((d) => d.holiday).length,
   };
 }
@@ -243,12 +334,23 @@ export const DEFAULT_PROFILE = {
   employer: '',
   state: 'NW',
   rhythm: { start: '2026-12-09', work: 6, off: 4, shift: { start: '05:30', end: '13:45', pauseMin: 30 } },
+  // Vorlagen für Mehrarbeit
+  shiftTypes: [
+    { name: 'Früh', start: '05:30', end: '13:45', pauseMin: 30 },
+    { name: 'Spät', start: '13:30', end: '21:45', pauseMin: 30 },
+    { name: 'Nacht', start: '21:30', end: '05:45', pauseMin: 30 },
+  ],
   fixed: [{ name: 'Grundgehalt', amount: 0 }],
   stundenBasis: 0,
   steuerGrundlohn: 0,
   zuschlaege: { nachtProStd: 0, samstagProStd: 0, samstagNachtPct: 50, sonntagPct: 70, feiertagPct: 100 },
-  mehrarbeitPct: 25,
+  mehrarbeitPct: 25, // Verlängerung einer Schicht
+  mehrarbeitFreiPct: 50, // Mehrarbeit an freien Tagen
+  mehrarbeitNachtPct: 50,
   abwesenheitProStd: 0,
+  urlaubProStd: 0,
+  krankProStd: 0,
+  bereitschaft: { moSa: 0, so: 0 },
   extras: [],
   oneTime: [],
   sonstigeBisher: 0,
@@ -267,6 +369,7 @@ export function normalizeProfile(p) {
     zuschlaege: { ...d.zuschlaege, ...p?.zuschlaege },
     steuer: { ...d.steuer, ...p?.steuer },
     sv: { ...d.sv, ...p?.sv },
+    bereitschaft: { ...d.bereitschaft, ...p?.bereitschaft },
   };
 }
 

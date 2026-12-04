@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { lohnsteuer, tarif2026 } from '../web/js/logic/lohnsteuer.js';
-import { calcMonth, easter, holidays, isShiftDay, monthDays, normalizeProfile, payday, shiftHours } from '../web/js/logic/salary.js';
+import { calcMonth, classifyHours, easter, holidays, isShiftDay, monthDays, normalizeProfile, payday, shiftHours } from '../web/js/logic/salary.js';
 
 test('Einkommensteuertarif 2026', () => {
   assert.equal(tarif2026(12348), 0);
@@ -40,7 +40,7 @@ test('Schichtrhythmus 6 Tage Schicht, 4 frei', () => {
   for (const d of on) assert.ok(isShiftDay(d, rhythm), d);
   for (const d of off) assert.ok(!isShiftDay(d, rhythm), d);
   assert.deepEqual(shiftHours({ start: '05:30', end: '13:45', pauseMin: 30 }), { total: 7.75, night: 0.5, day: 7.25 });
-  assert.deepEqual(shiftHours({ start: '22:00', end: '06:00', pauseMin: 30 }), { total: 7.5, night: 8, day: -0.5 });
+  assert.deepEqual(shiftHours({ start: '22:00', end: '06:00', pauseMin: 30 }), { total: 7.5, night: 7.5, day: 0 });
 });
 
 const profile = normalizeProfile({
@@ -70,17 +70,43 @@ test('Gehalt eines Monats mit Zuschlägen', () => {
   assert.equal(r.svBrutto, Math.round((r.brutto - r.svfrei) * 100) / 100);
 });
 
-test('Urlaub, Zusatzschicht und Einmalzahlung', () => {
-  const base = calcMonth('2027-02', profile);
-  const shiftDay = base.days.find((d) => d.kind === 'schicht' && d.weekday >= 1 && d.weekday <= 5);
-  const freeDay = base.days.find((d) => d.kind === 'frei');
-  const r = calcMonth('2027-02', profile, { days: { [shiftDay.date]: 'urlaub', [freeDay.date]: 'extra' } });
-  assert.equal(r.shifts, base.shifts);
-  assert.equal(r.lines.find((l) => l.key === 'durchschnitt').amount, 62);
-  assert.equal(r.lines.find((l) => l.key === 'mehrarbeit').amount, round(7.75 * 37.5));
+test('Urlaub, Krankheit, Mehrarbeit und Bereitschaft je Tag', () => {
+  const p = { ...profile, urlaubProStd: 8, krankProStd: 9, bereitschaft: { moSa: 2, so: 3 }, mehrarbeitFreiPct: 50,
+    extras: [{ name: 'Mehrarbeit pauschal', amount: 500, auto: 'mehrarbeit' }] };
+  const base = calcMonth('2027-02', p);
+  assert.ok(base.lines.some((l) => l.name === 'Mehrarbeit pauschal'));
+  const weekdayShift = base.days.find((d) => d.kind === 'schicht' && d.weekday >= 1 && d.weekday <= 5 && !d.holiday);
+  const sick = base.days.find((d) => d.kind === 'schicht' && d.date > weekdayShift.date && d.weekday >= 1 && d.weekday <= 5);
+  const freeWeekday = base.days.find((d) => d.kind === 'frei' && d.weekday >= 1 && d.weekday <= 5);
+  const r = calcMonth('2027-02', p, { days: {
+    [weekdayShift.date]: 'urlaub',
+    [sick.date]: { kind: 'krank', bereitschaft: 10 },
+    [freeWeekday.date]: { kind: 'mehrarbeit', from: '06:00', to: '14:15', pauseMin: 30 },
+  } });
+  assert.equal(r.lines.find((l) => l.key === 'zulageUrlaub').amount, 62); // 7,75 Std. × 8 €
+  assert.equal(r.lines.find((l) => l.key === 'zulageKrank').amount, 69.75);
+  assert.equal(r.lines.find((l) => l.key === 'bereitMoSa').amount, 20);
+  assert.equal(r.lines.find((l) => l.key === 'maGrund').hours, 7.75);
+  assert.equal(r.lines.find((l) => l.key === 'maGrund').amount, round(7.75 * 30));
+  assert.equal(r.lines.find((l) => l.key === 'maTag').amount, round(7.75 * 15));
+  assert.ok(!r.lines.some((l) => l.name === 'Mehrarbeit pauschal')); // ersetzt durch die eingetragene Mehrarbeit
+  assert.equal(r.shifts, base.shifts - 1); // Urlaub und Krank fallen weg, Mehrarbeit kommt dazu
+  assert.equal(r.overtimeHours, 7.75);
+  // Verlängerung einer Schicht um 2 Std.: 25 %
+  const ext = calcMonth('2027-02', p, { days: { [weekdayShift.date]: { kind: 'schicht', extraHours: 2 } } });
+  assert.equal(ext.lines.find((l) => l.key === 'maTag').name, 'Mehrarbeit 25 %');
+  assert.equal(ext.lines.find((l) => l.key === 'maTag').amount, 15);
   const nov = calcMonth('2027-11', profile);
   assert.equal(nov.sonstig, 3000);
   assert.ok(nov.lst > calcMonth('2027-10', profile).lst);
+});
+
+test('Stunden nach Art, auch über Mitternacht', () => {
+  // Nachtschicht Samstag 22:00 bis Sonntag 06:00, 30 Min. Pause
+  assert.deepEqual(classifyHours('2027-02-06', '22:00', '06:00', 30),
+    { tag: 0, nacht: 0, satTag: 0, satNacht: 2, sonntag: 5.5, feiertag: 0, total: 7.5 });
+  // Neujahr
+  assert.equal(classifyHours('2026-12-31', '22:00', '02:00', 0).feiertag, 2);
 });
 const round = (x) => Math.round(x * 100) / 100;
 

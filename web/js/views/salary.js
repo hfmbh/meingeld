@@ -3,11 +3,11 @@
 // Das Gehaltsprofil liegt nur auf dem Gerät (Einstellung "salaryProfile"), Anpassungen pro Monat in "salaryMonths".
 
 import { html, useState } from '../lib.js';
-import { AmountInput, Labeled, Page, Row, Section, Select, Sheet, TextInput, Toggle } from '../components.js';
-import { DAY_KINDS, DEFAULT_PROFILE, calcMonth, normalizeProfile, profileComplete } from '../logic/salary.js';
+import { AmountInput, Labeled, Page, Row, Section, Segmented, Select, Sheet, TextInput, Toggle } from '../components.js';
+import { DAY_KINDS, DEFAULT_PROFILE, calcMonth, classifyHours, dayExtraLines, normalizeProfile, profileComplete, shiftPremiums } from '../logic/salary.js';
 import { contractById, saveContract, setSetting, setting, state } from '../store.js';
 import { chooseAction, link, openSheet, toast } from '../ui.js';
-import { addMonths, euro, fmtDate, fmtMonth, monthKey, round2, today } from '../util.js';
+import { addMonths, euro, fmtDate, fmtMonth, monthKey, round2, sum, today } from '../util.js';
 
 export const SALARY_CONTRACT_ID = 'gehaltsrechner';
 const WEEKDAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
@@ -58,7 +58,70 @@ export async function transferSalary(profile, fromKey = monthKey(today())) {
 
 // ---------- Ansicht ----------
 
-const NEXT_KIND = { schicht: 'urlaub', urlaub: 'krank', krank: 'frei', frei: 'extra', extra: 'schicht' };
+const SHORT = { schicht: 'FS', frei: '', urlaub: 'U', krank: 'K', krankOhneAu: 'K', mehrarbeit: 'MA' };
+const dayLabel = (d) => {
+  let t = SHORT[d.kind] ?? '';
+  if (d.kind === 'schicht' && d.extraHours > 0) t += `+${String(d.extraHours).replace('.', ',')}`;
+  if (d.bereitschaft > 0) t += t ? '·B' : 'B';
+  return t;
+};
+const fmtH = (h) => String(round2(h)).replace('.', ',');
+
+/** Einen Tag bearbeiten: Arbeitstag → Urlaub/Krank/…, freier Tag → Mehrarbeit; dazu Verlängerung und Bereitschaft */
+function DaySheet({ close, day, profile }) {
+  const shift = profile.rhythm.shift;
+  const types = profile.shiftTypes?.length ? profile.shiftTypes : [{ name: 'Früh', ...shift }];
+  const [e, setE] = useState(() => ({
+    kind: day.kind, from: day.from || shift.start, to: day.to || shift.end, pauseMin: day.pauseMin ?? shift.pauseMin,
+    extraHours: day.extraHours || 0, bereitschaft: day.bereitschaft || 0,
+  }));
+  const set = (patch) => setE((old) => ({ ...old, ...patch }));
+  const options = day.planned === 'schicht'
+    ? ['schicht', 'urlaub', 'krank', 'krankOhneAu', 'frei']
+    : ['frei', 'mehrarbeit'];
+  const preview = { ...day, ...e };
+  const lines = [...(e.kind === 'schicht' ? shiftPremiums(preview, profile) : []), ...dayExtraLines(preview, profile)];
+  const total = round2(sum(lines.map((l) => l.amount)));
+  const maHours = e.kind === 'mehrarbeit' ? classifyHours(day.date, e.from, e.to, e.pauseMin, profile.state).total : 0;
+
+  const save = () => {
+    const entry = { kind: e.kind };
+    if (e.kind === 'mehrarbeit') Object.assign(entry, { from: e.from, to: e.to, pauseMin: Number(e.pauseMin) || 0 });
+    if (e.kind === 'schicht' && e.extraHours > 0) entry.extraHours = e.extraHours;
+    if (e.bereitschaft > 0 && !['urlaub', 'krank', 'krankOhneAu'].includes(e.kind)) entry.bereitschaft = e.bereitschaft;
+    const plain = Object.keys(entry).length === 1 && entry.kind === day.planned;
+    close(plain ? null : entry);
+  };
+  const weekdays = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+  return html`
+    <${Sheet} title=${`${weekdays[day.weekday]}, ${fmtDate(day.date)}`} close=${() => close(undefined)} onSave=${save} saveLabel="Fertig">
+      <${Section} footer=${`${day.planned === 'schicht' ? `Laut Rhythmus Frühschicht ${shift.start}–${shift.end}.` : 'Laut Rhythmus frei.'}${day.holiday ? ` Feiertag: ${day.holiday}.` : ''}`}>
+        <div class="row"><${Segmented} value=${e.kind} onChange=${(kind) => set({ kind })}
+          options=${options.map((k) => ({ value: k, label: k === 'krankOhneAu' ? 'Krank o. AU' : k === 'krank' ? 'Krank' : DAY_KINDS[k] }))} /></div>
+      <//>
+      ${e.kind === 'mehrarbeit' && html`
+        <${Section} header="Mehrarbeit" footer=${`${fmtH(maHours)} Std. bezahlt. Zuschlag ${profile.mehrarbeitFreiPct ?? 50} %, nachts ${profile.mehrarbeitNachtPct ?? 50} %, sonntags ${profile.zuschlaege.sonntagPct} %, feiertags ${profile.zuschlaege.feiertagPct} %.`}>
+          <div class="row"><${Segmented} value=${types.find((t) => t.start === e.from && t.end === e.to)?.name}
+            onChange=${(name) => { const t = types.find((x) => x.name === name); set({ from: t.start, to: t.end, pauseMin: t.pauseMin ?? 30 }); }}
+            options=${types.map((t) => ({ value: t.name, label: t.name }))} /></div>
+          <label class="row field"><span class="label">Von</span><input type="time" value=${e.from} onInput=${(ev) => ev.target.value && set({ from: ev.target.value })} /></label>
+          <label class="row field"><span class="label">Bis</span><input type="time" value=${e.to} onInput=${(ev) => ev.target.value && set({ to: ev.target.value })} /></label>
+          <${AmountInput} label="Pause (Minuten)" value=${e.pauseMin} onChange=${(v) => set({ pauseMin: v ?? 0 })} />
+        <//>`}
+      ${e.kind === 'schicht' && html`
+        <${Section} footer=${`Länger geblieben? Stunden nach ${shift.end} Uhr zählen als Mehrarbeit mit ${profile.mehrarbeitPct ?? 25} % Zuschlag.`}>
+          <${AmountInput} label="Mehrarbeit nach Schichtende (Std.)" value=${e.extraHours} onChange=${(v) => set({ extraHours: v ?? 0 })} />
+        <//>`}
+      ${!['urlaub', 'krank', 'krankOhneAu'].includes(e.kind) && html`
+        <${Section}>
+          <${AmountInput} label="Bereitschaft (Std.)" value=${e.bereitschaft} onChange=${(v) => set({ bereitschaft: v ?? 0 })} />
+        <//>`}
+      <${Section} header="Dieser Tag bringt" footer="Ohne festes Monatsgehalt; Steuern und Abgaben rechnet der Monat.">
+        ${lines.map((l) => html`<div class="row"><span class="grow">${l.name}${l.hours ? html`<br /><span class="muted small">${fmtH(l.hours)} Std. × ${euro(l.rate)}</span>` : ''}</span><span class="num">${euro(l.amount)}</span></div>`)}
+        <div class="row"><b class="grow">Zusätzlich brutto</b><b class="num">${euro(total)}</b></div>
+      <//>
+    <//>`;
+}
 
 function Calendar({ result, onToggle }) {
   const first = result.days[0].weekday;
@@ -68,11 +131,11 @@ function Calendar({ result, onToggle }) {
       ${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d) => html`<div class="salary-cal-head">${d}</div>`)}
       ${Array.from({ length: offset }, () => html`<div></div>`)}
       ${result.days.map((d) => html`
-        <button type="button" class="salary-day ${d.kind} ${d.holiday ? 'holiday' : ''} ${d.kind !== d.planned ? 'changed' : ''}"
+        <button type="button" class="salary-day ${d.kind} ${d.holiday ? 'holiday' : ''} ${d.kind !== d.planned || d.extraHours || d.bereitschaft ? 'changed' : ''}"
           title=${`${WEEKDAYS[d.weekday]} ${fmtDate(d.date)}: ${DAY_KINDS[d.kind]}${d.holiday ? ` · ${d.holiday}` : ''}`}
           onClick=${() => onToggle(d)}>
           <span>${Number(d.date.slice(8))}</span>
-          <small>${d.kind === 'schicht' ? 'FS' : d.kind === 'frei' ? '' : d.kind === 'urlaub' ? 'U' : d.kind === 'krank' ? 'K' : '+FS'}</small>
+          <small>${dayLabel(d)}</small>
         </button>`)}
     </div>`;
 }
@@ -91,10 +154,11 @@ export function Salary() {
   const transferred = contract?.schedule?.find((s) => s.date === r.payday);
   const outdated = transferred && Math.abs(transferred.payment - r.auszahlung) >= 0.01;
 
-  const toggleDay = (d) => {
-    const next = NEXT_KIND[d.kind];
+  const editDay = async (d) => {
+    const entry = await openSheet(DaySheet, { day: d, profile });
+    if (entry === undefined) return;
     const days = { ...(overrides.days || {}) };
-    if (next === d.planned) delete days[d.date]; else days[d.date] = next;
+    if (entry === null) delete days[d.date]; else days[d.date] = entry;
     setMonthOverrides(key, { days });
   };
   const setExtra = (i, value) => setMonthOverrides(key, { extras: { ...(overrides.extras || {}), [i]: value ?? 0 } });
@@ -120,6 +184,7 @@ export function Salary() {
         </div>
         <${Labeled} label="Erwartet am" value=${fmtDate(r.payday)} />
         <${Labeled} label="Schichten" value=${`${r.shifts} · davon ${r.saturdays} Sa, ${r.sundays} So, ${r.holidaysWorked} Feiertag${r.holidaysWorked === 1 ? '' : 'e'}`} />
+        ${(r.overtimeHours > 0 || r.absentDays > 0) && html`<${Labeled} label="Eingetragen" value=${[r.overtimeHours > 0 && `${fmtH(r.overtimeHours)} Std. Mehrarbeit`, r.absentDays > 0 && `${r.absentDays} Tag${r.absentDays === 1 ? '' : 'e'} Urlaub/Krank`].filter(Boolean).join(' · ')} />`}
         <${Row} onClick=${transfer} chevron=${false}>
           <span class="grow link-text strong">${contract ? 'Erneut an QuantumCash übertragen' : 'An QuantumCash übertragen'}</span>
         <//>
@@ -128,8 +193,8 @@ export function Salary() {
         ? html`⚠️ Übertragen sind ${euro(transferred.payment)} für diesen Monat – neu übertragen, um die Änderung zu übernehmen.`
         : html`Das erwartete Gehalt steht im <a href=${link('zahlungsplan')}>Zahlungsplan</a>, in der Vorschau und als Vertrag <a href=${link('vertrag', SALARY_CONTRACT_ID)}>„Gehalt“</a>. Kommt das echte Gehalt aufs Konto, wird es dort zugeordnet.`}</p>`}
 
-      <${Section} header="Schichtplan" footer=${`Tippe auf einen Tag, um ihn zu ändern: Schicht → Urlaub → Krank → Frei → Zusatzschicht. FS = Frühschicht, Feiertage sind rot.`}>
-        <div class="row"><${Calendar} result=${r} onToggle=${toggleDay} /></div>
+      <${Section} header="Schichtplan" footer=${`Tippe auf einen Tag: Arbeitstage als Urlaub, Krank oder mit Mehrarbeit/Bereitschaft, freie Tage als Mehrarbeit eintragen. FS = Frühschicht, U = Urlaub, K = Krank, MA = Mehrarbeit, B = Bereitschaft. Feiertage sind rot.`}>
+        <div class="row"><${Calendar} result=${r} onToggle=${editDay} /></div>
         ${overrides.days && Object.keys(overrides.days).length > 0 && html`
           <${Row} onClick=${() => setMonthOverrides(key, { days: {} })} chevron=${false}><span class="grow link-text">Änderungen in diesem Monat zurücksetzen</span><//>`}
       <//>
@@ -137,7 +202,7 @@ export function Salary() {
       <${Section} header="Bezüge">
         ${r.lines.filter((l) => l.editable === undefined).map((l) => html`
           <div class="row"><span class="grow">${l.name}${l.hours ? html`<br /><span class="muted small">${hoursText(l)}${l.stfrei ? ` · ${euro(l.stfrei)} steuerfrei` : ''}</span>` : ''}</span><span class="num">${euro(l.amount)}</span></div>`)}
-        ${(profile.extras || []).map((e, i) => html`<${AmountInput} label=${`${e.name} (diesen Monat)`} value=${overrides.extras?.[i] ?? e.amount} onChange=${(v) => setExtra(i, v)} />`)}
+        ${(profile.extras || []).map((e, i) => !r.replacedExtras.includes(i) && html`<${AmountInput} label=${`${e.name} (diesen Monat)`} value=${overrides.extras?.[i] ?? e.amount} onChange=${(v) => setExtra(i, v)} />`)}
         <div class="row"><b class="grow">Gesamtbrutto</b><b class="num">${euro(r.brutto)}</b></div>
       <//>
 
@@ -272,8 +337,15 @@ function SalaryProfileEditor({ close, profile }) {
         <${AmountInput} label="Samstag-Nacht %" value=${p.zuschlaege.samstagNachtPct} onChange=${(v) => sub('zuschlaege', { samstagNachtPct: num(v) })} />
         <${AmountInput} label="Sonntag %" value=${p.zuschlaege.sonntagPct} onChange=${(v) => sub('zuschlaege', { sonntagPct: num(v) })} />
         <${AmountInput} label="Feiertag %" value=${p.zuschlaege.feiertagPct} onChange=${(v) => sub('zuschlaege', { feiertagPct: num(v) })} />
-        <${AmountInput} label="Mehrarbeit % (Zusatzschicht)" value=${p.mehrarbeitPct} onChange=${(v) => set({ mehrarbeitPct: num(v) })} />
-        <${AmountInput} label="Zulage Urlaub/Krank €/Std." value=${p.abwesenheitProStd} onChange=${(v) => set({ abwesenheitProStd: num(v) })} />
+      <//>
+      <${Section} header="Mehrarbeit, Bereitschaft, Urlaub & Krankheit">
+        <${AmountInput} label="Mehrarbeit an freien Tagen %" value=${p.mehrarbeitFreiPct} onChange=${(v) => set({ mehrarbeitFreiPct: num(v) })} />
+        <${AmountInput} label="Mehrarbeit nach Schichtende %" value=${p.mehrarbeitPct} onChange=${(v) => set({ mehrarbeitPct: num(v) })} />
+        <${AmountInput} label="Mehrarbeit nachts %" value=${p.mehrarbeitNachtPct} onChange=${(v) => set({ mehrarbeitNachtPct: num(v) })} />
+        <${AmountInput} label="Bereitschaft Mo–Sa €/Std." value=${p.bereitschaft.moSa} onChange=${(v) => sub('bereitschaft', { moSa: num(v) })} />
+        <${AmountInput} label="Bereitschaft So/Feiertag €/Std." value=${p.bereitschaft.so} onChange=${(v) => sub('bereitschaft', { so: num(v) })} />
+        <${AmountInput} label="Zulage Urlaub €/Std." value=${p.urlaubProStd} onChange=${(v) => set({ urlaubProStd: num(v) })} />
+        <${AmountInput} label="Zulage Krankheit €/Std." value=${p.krankProStd} onChange=${(v) => set({ krankProStd: num(v) })} />
       <//>
 
       <${LinesEditor} title="Weitere Beträge pro Monat (Durchschnitt)" lines=${p.extras} withFree onChange=${(extras) => set({ extras })}
