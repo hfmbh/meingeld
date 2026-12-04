@@ -769,3 +769,21 @@ test('gleicher Empfänger, gleicher Betrag, zwei Nummern: zwei Reihen (erfundene
   const single = detect(list.filter((p) => p.id.endsWith('1')), '2026-12-04');
   assert.equal(single.length, 1); assert.equal(single[0].ref, null);
 });
+
+test('Mobilfunk mit gleicher Mandatsreferenz: Verträge nach Nummern getrennt (erfundene Daten)', async () => {
+  const { detect } = await import('../web/js/logic/detector.js');
+  const make = (stableU) => {
+    const list = [];
+    const lines = [['K100001', 'U1000001', 3.99, 20], ['K100009', 'U1000002', 7.99, 20], ['K100001', 'U1000003', 7.99, 20], ['K100001', 'U1000004', 9.99, 20], ['K100001', 'U1000005', 26.99, 10]];
+    ['2026-09', '2026-10', '2026-11'].forEach((m, mi) => lines.forEach(([k, u, amount, day], li) => list.push({
+      id: `${m}-${li}`, date: `${m}-${day}`, amount: -amount, counterparty: 'Muster Mobilfunk GmbH',
+      purpose: `${k} ${stableU ? u : `U9${mi}${li}00000`} B9${mi}${li}12345 MUSTER Rechnung`, category: 'telekommunikation',
+    })));
+    return list;
+  };
+  for (const stableU of [true, false]) {
+    const found = detect(make(stableU), '2026-12-04');
+    assert.deepEqual(found.map((f) => f.lastAmount).sort((a, b) => a - b), [3.99, 7.99, 7.99, 9.99, 26.99], `stabile U-Nummer: ${stableU}`);
+    assert.ok(found.every((f) => f.paymentIds.length === 3));
+  }
+});

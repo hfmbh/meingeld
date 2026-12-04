@@ -51,8 +51,10 @@ export function forecastInput(now = today(), accountId = selectedAccountId(), { 
  * Budgets ohne Konto nur bei „Alle“. `remaining` = was diesen Monat noch übrig ist.
  */
 export function budgetsInSelection(accountId = selectedAccountId()) {
-  if (accountId) return state.budgets.filter((b) => b.accountId === accountId);
-  return state.budgets.filter((b) => !b.accountId || selectedAccounts(null).some((a) => a.id === b.accountId));
+  // Budget eines gelöschten Kontos gilt wie „Alle Konten“
+  const own = (b) => (b.accountId && state.accounts.some((a) => a.id === b.accountId) ? b.accountId : null);
+  if (accountId) return state.budgets.filter((b) => own(b) === accountId);
+  return state.budgets.filter((b) => !own(b) || selectedAccounts(null).some((a) => a.id === b.accountId));
 }
 
 export function budgetInput(now = today(), accountId = selectedAccountId()) {
@@ -66,7 +68,7 @@ export function budgetInput(now = today(), accountId = selectedAccountId()) {
 /** Ausgaben eines Budgets in einem Monat (YYYY-MM) */
 export function budgetSpent(b, month) {
   return -sum(state.transactions.filter((t) => isIncluded(t) && t.category === b.category && t.amount < 0 && t.date.startsWith(month)
-    && (b.accountId ? t.accountId === b.accountId : inSelection(t, null))).map((t) => t.amount));
+    && (b.accountId && state.accounts.some((a) => a.id === b.accountId) ? t.accountId === b.accountId : inSelection(t, null))).map((t) => t.amount));
 }
 
 export function computeForecast(to, now = today()) {

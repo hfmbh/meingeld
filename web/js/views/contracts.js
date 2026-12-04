@@ -161,7 +161,7 @@ export function ContractsList() {
   const adopt = (s) => openSheet(ContractEditor, {
     prefill: {
       name: s.plate ? `${s.name} ${s.plate}` : s.ref ? `${s.name} ${s.ref}` : s.name, provider: s.name, category: s.category, amount: s.lastAmount, interval: s.interval,
-      utilityKind: detectUtility(`${s.name} ${s.purpose || ''}`), accountId, plate: s.plate || '', contractNumber: s.ref || '',
+      utilityKind: detectUtility(`${s.name} ${s.purpose || ''}`), accountId, plate: s.plate || '', contractNumber: s.ref && suggestions.filter((x) => x.ref === s.ref).length === 1 ? s.ref : '',
     },
     paymentIds: s.paymentIds,
   });
