@@ -160,7 +160,7 @@ function DaySheet({ close, day, profile }) {
       ${e.kind === 'mak' && html`<${Section}><div class="row hint"><span>Freizeit aus dem Mehrarbeitskonto: Das Monatsgehalt läuft weiter, ${fmtH(7.75)} Std. gehen vom Mehrarbeitskonto ab. Schichtzuschläge entfallen.</span></div><//>`}
       ${!absent && html`
         <${Section} header="Mehrarbeit stundenweise / Einsatz"
-          footer=${`Zum Beispiel 2 Std. länger oder 18–22 Uhr. Wie bei ATOSS gehören Zeiten vor 06:00 zum Vortag: ein Einsatz in der Nacht auf Donnerstag um 02:00 wird also am Mittwoch eingetragen. Je Tag die ersten ${profile.mehrarbeitStufeStd ?? 2} Std. ${profile.mehrarbeitPct ?? 25} %, danach ${profile.mehrarbeitFreiPct ?? 50} %; nachts, sonntags und feiertags die höheren Sätze. Ein Einsatz während der Rufbereitschaft wird so bezahlt – die Bereitschaft fällt für diese Zeit weg.`}>
+          footer=${`Zum Beispiel 2 Std. länger oder 18–22 Uhr. Je Tag die ersten ${profile.mehrarbeitStufeStd ?? 2} Std. ${profile.mehrarbeitPct ?? 25} %, danach ${profile.mehrarbeitFreiPct ?? 50} %; nachts, sonntags und feiertags die höheren Sätze. Ein Einsatz während der Rufbereitschaft wird so bezahlt – die Bereitschaft fällt für diese Zeit weg.`}>
           ${e.overtime.map((b, i) => html`
             ${timeRow(`Von (${i + 1})`, b.from, (v) => setBlock(i, { from: v }))}
             ${timeRow(`Bis (${i + 1})`, b.to, (v) => setBlock(i, { to: v }))}
