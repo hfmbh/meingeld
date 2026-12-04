@@ -89,6 +89,7 @@ export const DAY_KINDS = {
   urlaub: 'Urlaub',
   krank: 'Krank (mit AU)',
   krankOhneAu: 'Krank ohne AU',
+  mak: 'Freizeit aus dem Mehrarbeitskonto (MAK)',
   mehrarbeit: 'Mehrarbeit',
 };
 
@@ -355,6 +356,9 @@ export function calcMonth(key, profile, month = {}) {
     grund.name = `Mehrarbeit (Stunden, bis ${cap} Std. ausgezahlt)`;
   }
   lines.push(...grouped.filter((l) => l.amount > 0));
+  // MAK: Freizeit aus dem Mehrarbeitskonto an einem Schichttag – Monatsgehalt läuft weiter, die Stunden gehen vom Konto ab
+  const makDays = days.filter((d) => d.planned === 'schicht' && d.kind === 'mak');
+  const makHours = round2(makDays.length * shiftHours(profile.rhythm.shift).total);
   const hasOvertime = dayLines.some((l) => l.key.startsWith('ma'));
   const hasStandby = dayLines.some((l) => l.key.startsWith('bereit'));
 
@@ -419,7 +423,8 @@ export function calcMonth(key, profile, month = {}) {
     key, days, lines, brutto, laufend, sonstig, stfrei, svfrei, steuerBrutto: round2(steuerLaufend + sonstig), svBrutto: round2(svLaufend + sonstig),
     lst, soli, kist, rv, av, kv, pv, kvGesamt, pvGesamt, kvAg, pvAg, kvFreiwillig: !!sv.freiwillig,
     netto, abzuege, auszahlung, payday: payday(key, profile),
-    replacedExtras, kontoHours, kontoValue: round2(kontoHours * profile.stundenBasis), shifts: worked.length, overtimeHours: round2(sum(dayLines.filter((l) => l.key === 'maGrund').map((l) => l.hours))),
+    replacedExtras, kontoHours, kontoValue: round2(kontoHours * profile.stundenBasis), makHours, makDays: makDays.length,
+    kontoChange: round2(kontoHours - makHours), shifts: worked.length, overtimeHours: round2(sum(dayLines.filter((l) => l.key === 'maGrund').map((l) => l.hours))),
     absentDays: days.filter((d) => d.planned === 'schicht' && ['urlaub', 'krank', 'krankOhneAu'].includes(d.kind)).length, sundays: worked.filter((d) => d.weekday === 0 && !d.holiday).length,
     saturdays: worked.filter((d) => d.weekday === 6 && !d.holiday).length, holidaysWorked: worked.filter((d) => d.holiday || premiumDay(d.date)).length,
   };

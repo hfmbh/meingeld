@@ -175,3 +175,15 @@ test('Mehrarbeit: Grundvergütung bis 16 Std. ausgezahlt, Rest aufs Mehrarbeitsk
   assert.equal(one.kontoHours, 0);
   assert.equal(one.lines.find((l) => l.key === 'maGrund').hours, 7.75);
 });
+
+test('MAK: Freizeit aus dem Mehrarbeitskonto', () => {
+  const p = normalizeProfile({ ...profile, stundenBasis: 40, ecklohn: 20 });
+  const base = calcMonth('2027-02', p);
+  const day = base.days.find((d) => d.kind === 'schicht' && d.weekday === 3);
+  const r = calcMonth('2027-02', p, { days: { [day.date]: 'mak' } });
+  assert.equal(r.makHours, 7.75);
+  assert.equal(r.kontoChange, -7.75);
+  assert.equal(r.shifts, base.shifts - 1);
+  assert.ok(!r.lines.some((l) => l.key.startsWith('zulage'))); // keine Durchschnittszulage
+  assert.ok(r.brutto < base.brutto); // Schichtzuschläge entfallen, Gehalt läuft weiter
+});

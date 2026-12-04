@@ -58,7 +58,7 @@ export async function transferSalary(profile, fromKey = monthKey(today())) {
 
 // ---------- Ansicht ----------
 
-const SHORT = { schicht: 'FS', frei: '', urlaub: 'U', krank: 'K', krankOhneAu: 'K', mehrarbeit: 'MA' };
+const SHORT = { schicht: 'FS', frei: '', urlaub: 'U', krank: 'K', krankOhneAu: 'K', mehrarbeit: 'MA', mak: 'MAK' };
 const dayLabel = (d) => {
   let t = SHORT[d.kind] ?? '';
   if (d.kind === 'schicht' && d.extraHours > 0) t += `+${String(d.extraHours).replace('.', ',')}`;
@@ -77,7 +77,7 @@ function DaySheet({ close, day, profile }) {
   }));
   const set = (patch) => setE((old) => ({ ...old, ...patch }));
   const options = day.planned === 'schicht'
-    ? ['schicht', 'urlaub', 'krank', 'krankOhneAu', 'frei']
+    ? ['schicht', 'urlaub', 'mak', 'krank', 'krankOhneAu', 'frei']
     : ['frei', 'mehrarbeit'];
   const preview = { ...day, ...e };
   const lines = [...(e.kind === 'schicht' ? shiftPremiums(preview, profile, shiftOfDay(preview, profile)) : []), ...dayExtraLines(preview, profile)];
@@ -89,7 +89,7 @@ function DaySheet({ close, day, profile }) {
     if (e.kind === 'mehrarbeit') Object.assign(entry, { from: e.from, to: e.to, pauseMin: Number(e.pauseMin) || 0 });
     if (e.kind === 'schicht' && e.extraHours > 0) entry.extraHours = e.extraHours;
     if (e.kind === 'schicht' && (e.from !== shift.start || e.to !== shift.end)) Object.assign(entry, { from: e.from, to: e.to, pauseMin: Number(e.pauseMin) || 0 });
-    if (e.bereitschaft > 0 && !['urlaub', 'krank', 'krankOhneAu'].includes(e.kind)) entry.bereitschaft = e.bereitschaft;
+    if (e.bereitschaft > 0 && !['urlaub', 'krank', 'krankOhneAu', 'mak'].includes(e.kind)) entry.bereitschaft = e.bereitschaft;
     const plain = Object.keys(entry).length === 1 && entry.kind === day.planned;
     close(plain ? null : entry);
   };
@@ -98,7 +98,7 @@ function DaySheet({ close, day, profile }) {
     <${Sheet} title=${`${weekdays[day.weekday]}, ${fmtDate(day.date)}`} close=${() => close(undefined)} onSave=${save} saveLabel="Fertig">
       <${Section} footer=${`${day.planned === 'schicht' ? `Laut Rhythmus Frühschicht ${shift.start}–${shift.end}.` : 'Laut Rhythmus frei.'}${day.holiday ? ` Feiertag: ${day.holiday}.` : ''}`}>
         <div class="row"><${Segmented} value=${e.kind} onChange=${(kind) => set({ kind })}
-          options=${options.map((k) => ({ value: k, label: k === 'krankOhneAu' ? 'Krank o. AU' : k === 'krank' ? 'Krank' : DAY_KINDS[k] }))} /></div>
+          options=${options.map((k) => ({ value: k, label: k === 'krankOhneAu' ? 'Krank o. AU' : k === 'krank' ? 'Krank' : k === 'mak' ? 'MAK' : DAY_KINDS[k] }))} /></div>
       <//>
       ${e.kind === 'mehrarbeit' && html`
         <${Section} header="Mehrarbeit" footer=${`${fmtH(maHours)} Std. bezahlt. Zuschlag ${profile.mehrarbeitPct ?? 25} % für die ersten ${profile.mehrarbeitStufeStd ?? 2} Std., danach ${profile.mehrarbeitFreiPct ?? 50} %, nachts ${profile.mehrarbeitNachtPct ?? 50} %, sonntags ${profile.zuschlaege.sonntagPct} %, feiertags ${profile.zuschlaege.feiertagPct} % (Neujahr, 1. Mai, Ostern, Pfingsten, 1. Weihnachtstag ${profile.zuschlaege.feiertagHochPct ?? 150} %).`}>
@@ -118,7 +118,8 @@ function DaySheet({ close, day, profile }) {
         <${Section} footer=${`Länger geblieben? Stunden nach ${e.to} Uhr zählen als Mehrarbeit: die ersten ${profile.mehrarbeitStufeStd ?? 2} Std. mit ${profile.mehrarbeitPct ?? 25} %, danach ${profile.mehrarbeitFreiPct ?? 50} %.`}>
           <${AmountInput} label="Mehrarbeit nach Schichtende (Std.)" value=${e.extraHours} onChange=${(v) => set({ extraHours: v ?? 0 })} />
         <//>`}
-      ${!['urlaub', 'krank', 'krankOhneAu'].includes(e.kind) && html`
+      ${e.kind === 'mak' && html`<${Section}><div class="row hint"><span>Freizeit aus dem Mehrarbeitskonto: Das Monatsgehalt läuft weiter, ${fmtH(7.75)} Std. gehen vom Mehrarbeitskonto ab. Schichtzuschläge entfallen.</span></div><//>`}
+      ${!['urlaub', 'krank', 'krankOhneAu', 'mak'].includes(e.kind) && html`
         <${Section}>
           <${AmountInput} label="Bereitschaft (Std.)" value=${e.bereitschaft} onChange=${(v) => set({ bereitschaft: v ?? 0 })} />
         <//>`}
@@ -158,7 +159,7 @@ export function Salary() {
   const overrides = monthOverrides(key);
   // Mehrarbeitskonto: Startwert + Stunden aller erfassten Monate bis einschließlich diesem
   const konto = round2((profile.mehrarbeitskontoStart || 0) + sum(Object.keys(monthsSetting()).filter((k) => k <= key)
-    .map((k) => (k === key ? r.kontoHours : calcMonth(k, profile, monthOverrides(k)).kontoHours))));
+    .map((k) => (k === key ? r.kontoChange : calcMonth(k, profile, monthOverrides(k)).kontoChange))));
   const contract = contractById(SALARY_CONTRACT_ID);
   const transferred = contract?.schedule?.find((s) => s.date === r.payday);
   const outdated = transferred && Math.abs(transferred.payment - r.auszahlung) >= 0.01;
@@ -202,7 +203,7 @@ export function Salary() {
         ? html`⚠️ Übertragen sind ${euro(transferred.payment)} für diesen Monat – neu übertragen, um die Änderung zu übernehmen.`
         : html`Das erwartete Gehalt steht im <a href=${link('zahlungsplan')}>Zahlungsplan</a>, in der Vorschau und als Vertrag <a href=${link('vertrag', SALARY_CONTRACT_ID)}>„Gehalt“</a>. Kommt das echte Gehalt aufs Konto, wird es dort zugeordnet.`}</p>`}
 
-      <${Section} header="Schichtplan" footer=${`Tippe auf einen Tag: Arbeitstage als Urlaub, Krank oder mit Mehrarbeit/Bereitschaft, freie Tage als Mehrarbeit eintragen. FS = Frühschicht, U = Urlaub, K = Krank, MA = Mehrarbeit, B = Bereitschaft. Feiertage sind rot.`}>
+      <${Section} header="Schichtplan" footer=${`Tippe auf einen Tag: Arbeitstage als Urlaub, Krank oder mit Mehrarbeit/Bereitschaft, freie Tage als Mehrarbeit eintragen. FS = Frühschicht, U = Urlaub, MAK = Freizeit aus dem Mehrarbeitskonto, K = Krank, MA = Mehrarbeit, B = Bereitschaft. Feiertage sind rot.`}>
         <div class="row"><${Calendar} result=${r} onToggle=${editDay} /></div>
         ${overrides.days && Object.keys(overrides.days).length > 0 && html`
           <${Row} onClick=${() => setMonthOverrides(key, { days: {} })} chevron=${false}><span class="grow link-text">Änderungen in diesem Monat zurücksetzen</span><//>`}
@@ -213,8 +214,12 @@ export function Salary() {
           <div class="row"><span class="grow">${l.name}${l.hours ? html`<br /><span class="muted small">${hoursText(l)}${l.stfrei ? ` · ${euro(l.stfrei)} steuerfrei` : ''}</span>` : ''}</span><span class="num">${euro(l.amount)}</span></div>`)}
         ${(profile.extras || []).map((e, i) => !r.replacedExtras.includes(i) && html`<${AmountInput} label=${`${e.name} (diesen Monat)`} value=${overrides.extras?.[i] ?? e.amount} onChange=${(v) => setExtra(i, v)} />`)}
         <div class="row"><b class="grow">Gesamtbrutto</b><b class="num">${euro(r.brutto)}</b></div>
-        ${(r.kontoHours > 0 || konto !== 0) && html`
-          <div class="row"><span class="grow">Mehrarbeitskonto<br /><span class="muted small">${r.kontoHours > 0 ? `+${fmtH(r.kontoHours)} Std. in diesem Monat (Grundvergütung über ${profile.mehrarbeitAuszahlungMaxStd} Std., Wert ca. ${euro(r.kontoValue)}) · ` : ''}Stand Ende ${fmtMonth(key)}</span></span><span class="num">${fmtH(konto)} Std.</span></div>`}
+        ${(r.kontoHours > 0 || r.makHours > 0 || konto !== 0) && html`
+          <div class="row"><span class="grow">Mehrarbeitskonto<br /><span class="muted small">${[
+            r.kontoHours > 0 && `+${fmtH(r.kontoHours)} Std. (Grundvergütung über ${profile.mehrarbeitAuszahlungMaxStd} Std., Wert ca. ${euro(r.kontoValue)})`,
+            r.makHours > 0 && `−${fmtH(r.makHours)} Std. Freizeit (${r.makDays} × MAK)`,
+            `Stand Ende ${fmtMonth(key)}`,
+          ].filter(Boolean).join(' · ')}</span></span><span class=${`num ${konto < 0 ? 'negative' : ''}`}>${fmtH(konto)} Std.</span></div>`}
       <//>
 
       <${Section} header="Abzüge" footer=${r.sonstig ? `Einmalzahlung ${euro(r.sonstig)} wird als sonstiger Bezug versteuert (Näherung: hochgerechnetes Jahresgehalt).` : null}>
