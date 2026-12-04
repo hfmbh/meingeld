@@ -42,7 +42,7 @@ function PlannedRow({ item }) {
       <${MerchantIcon} category=${item.category} name=${item.contract?.provider || item.name} size=${40} />
       <span class="grow ellipsis">
         <span class="ellipsis tx-title">${item.name}</span>
-        <span class="tx-sub ellipsis">${item.kind === 'contract' ? html`<span class="tx-chip">Vertrag</span>` : html`<span class="tx-chip">geplant</span>`}${category(item.category).name}</span>
+        <span class="tx-sub ellipsis">${item.kind === 'contract' ? html`<span class="tx-chip">Vertrag</span>` : item.kind === 'cover' ? html`<span class="tx-chip">Vorschlag</span>` : html`<span class="tx-chip">geplant</span>`}${item.kind === 'cover' ? 'mit dem Gehalt' : category(item.category).name}</span>
       </span>
       <${ListAmount} value=${item.amount} />
     <//>`;
@@ -101,6 +101,8 @@ export function TransactionsList({ params }) {
   const showPlanned = !q && !cat && !month;
   const planned = showPlanned
     ? [...monthPlan(monthKey(now), accountId), ...monthPlan(monthKey(addMonths(now, 1)), accountId)]
+      // Umbuchung mit dem Gehalt noch nicht gemacht? Dann steht sie unter heute
+      .map((i) => (i.kind === 'cover' && i.status === 'overdue' ? { ...i, date: now, status: 'open' } : i))
       .filter((i) => i.status === 'open' && i.date >= now && !i.payment)
       // nur Verträge, Daueraufträge, Erstattungen und regelmäßige Eingänge – keine geschätzten Einkäufe (z. B. Supermarkt)
       .filter((i) => i.kind !== 'recurring' || i.amount > 0)

@@ -7,13 +7,14 @@ import { detect } from '../logic/detector.js';
 import { budgetItems, detectIncome, forecast, occurrences } from '../logic/forecast.js';
 import { balance, contractActive, isIncluded, nextPayment, setSetting, setting, state } from '../store.js';
 import { link } from '../ui.js';
+import { coverAccounts, coverSeries, isCoverFlow } from './cover.js';
 import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 import { addDays, addMonths, euro, fmtDate, fmtDateLong, fmtDay, fmtMonth, monthKey, startOfMonth, sum, today } from '../util.js';
 
 const endOfMonth = (iso, plus = 0) => addDays(startOfMonth(addMonths(startOfMonth(iso), plus + 1)), -1);
 
 /** Zahlungsreihen aus Verträgen und erkannten wiederkehrenden Zahlungen */
-export function forecastInput(now = today(), accountId = selectedAccountId()) {
+export function forecastInput(now = today(), accountId = selectedAccountId(), { cover = true } = {}) {
   const transactions = state.transactions.filter((t) => inSelection(t, accountId));
   const series = [];
   for (const c of state.contracts.filter((c) => contractActive(c) && contractInSelection(c, accountId))) {
@@ -31,11 +32,16 @@ export function forecastInput(now = today(), accountId = selectedAccountId()) {
   const incomes = detectIncome(free, now);
   // Daueraufträge auf eigene Konten in der App sind nur Umbuchungen (heben sich im Gesamtsaldo auf)
   const ownIbans = new Set(selectedAccounts(accountId).filter((a) => a.iban).map((a) => a.iban.replace(/\s/g, '').toUpperCase()));
+  // Umbuchung mit dem Gehalt (z. B. aufs Ausgabenkonto) kommt als eigener Vorschlag dazu
+  const coverPair = cover ? coverAccounts() : [];
+  const isCover = (d) => coverPair.some((a) => a && isCoverFlow(d, a));
   for (const d of expenses) {
     if (d.counterpartyIban && ownIbans.has(d.counterpartyIban.toUpperCase())) continue;
+    if (isCover(d)) continue;
     series.push({ key: `d:${d.key}`, name: d.name, amount: -d.lastAmount, interval: d.interval, next: d.nextDate, category: d.category, source: d.standingOrder ? 'standingOrder' : 'detected' });
   }
-  for (const d of incomes) series.push({ key: `i:${d.key}`, name: d.name, amount: d.lastAmount, interval: d.interval, next: d.nextDate, category: d.category || 'sonstigeEinnahmen', source: 'detected' });
+  for (const d of incomes) if (!isCover(d)) series.push({ key: `i:${d.key}`, name: d.name, amount: d.lastAmount, interval: d.interval, next: d.nextDate, category: d.category || 'sonstigeEinnahmen', source: 'detected' });
+  if (cover && accountId) series.push(...coverSeries(accountId));
   const total = sum(selectedAccounts(accountId).map(balance));
   return { series, balance: total };
 }
