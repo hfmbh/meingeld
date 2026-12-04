@@ -102,6 +102,8 @@ export function TransactionsList({ params }) {
   const planned = showPlanned
     ? [...monthPlan(monthKey(now), accountId), ...monthPlan(monthKey(addMonths(now, 1)), accountId)]
       .filter((i) => i.status === 'open' && i.date >= now && !i.payment)
+      // nur Verträge, Daueraufträge, Erstattungen und regelmäßige Eingänge – keine geschätzten Einkäufe (z. B. Supermarkt)
+      .filter((i) => i.kind !== 'recurring' || i.amount > 0)
     : [];
 
   // Budgets: der Rest des Monats steht unter „Morgen“ und zählt zum Kontostand der Zukunft
