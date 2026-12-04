@@ -26,6 +26,8 @@ import { loadDemo, removeDemo } from '../demo.js';
 import { MonthPicker } from './dashboard.js';
 import { BankRows } from './bank.js';
 import { TransactionRow } from './transactions.js';
+import { budgetSpent, budgetsInSelection } from './forecast.js';
+import { AccountSwitch, selectedAccountId } from './account-filter.js';
 
 const formatIban = (iban) => (iban ? iban.replace(/\s/g, '').toUpperCase().replace(/(.{4})/g, '$1 ').trim() : '');
 
@@ -427,53 +429,61 @@ function CsvHelp({ close }) {
 
 export function Budgets() {
   const [month, setMonth] = useState(monthKey(today()));
-  const spent = (cat) => -sum(state.transactions.filter((t) => isIncluded(t) && t.category === cat && t.amount < 0 && t.date.startsWith(month)).map((t) => t.amount));
+  const budgets = budgetsInSelection();
+  const spentOf = (b) => budgetSpent(b, month);
   const { y, m, d } = parts(today());
-  const progress = month === monthKey(today()) ? d / daysInMonth(y, m) : 1;
-  const totalLimit = sum(state.budgets.map((b) => b.limit));
-  const totalSpent = sum(state.budgets.map((b) => spent(b.category)));
+  const progress = month === monthKey(today()) ? d / daysInMonth(y, m) : month < monthKey(today()) ? 1 : 0;
+  const totalLimit = sum(budgets.map((b) => b.limit));
+  const totalSpent = sum(budgets.map(spentOf));
+  const accountName = (id) => state.accounts.find((a) => a.id === id)?.name;
 
-  const row = (title, cat, s, limit, onClick) => {
+  const row = (title, b, s, limit, onClick) => {
     const ratio = limit > 0 ? s / limit : 0;
     const color = ratio > 1 ? 'var(--red)' : ratio > progress + 0.1 ? 'var(--orange)' : 'var(--green)';
+    const cat = b?.category;
     const content = html`
       <span class="grow stack">
         <span class="split">${cat ? html`<span class="inline"><${CategoryIcon} id=${cat} size=${26} /> ${title}</span>` : title}<span class="num small">${euro(s)} / ${euro(limit)}</span></span>
         <${ProgressBar} ratio=${ratio} marker=${progress} color=${color} />
-        <span class=${limit - s >= 0 ? 'muted small' : 'negative small'}>${limit - s >= 0 ? `Noch ${euro(limit - s)} übrig` : `${euro(s - limit)} überschritten`}</span>
+        <span class=${limit - s >= 0 ? 'muted small' : 'negative small'}>${limit - s >= 0 ? `Noch ${euro(limit - s)} übrig` : `${euro(s - limit)} überschritten`}${b && state.accounts.length > 1 ? ` · ${accountName(b.accountId) || 'Alle Konten'}` : ''}</span>
       </span>`;
     return onClick ? html`<${Row} onClick=${onClick} chevron=${false}>${content}<//>` : html`<div class="row">${content}</div>`;
   };
 
   return html`
-    <${Page} title="Budgets" backTo="" actions=${html`<button class="icon-btn" aria-label="Budget anlegen" onClick=${() => openSheet(BudgetEditor, { spent })}>＋</button>`}>
+    <${Page} title="Budgets" backTo="" actions=${html`<button class="icon-btn" aria-label="Budget anlegen" onClick=${() => openSheet(BudgetEditor, {})}>＋</button>`}>
+      <${AccountSwitch} />
       <${Section}><${MonthPicker} month=${month} onChange=${setMonth} /><//>
-      ${!state.budgets.length ? html`
-        <${Empty} icon="🎯" title="Keine Budgets" text="Lege monatliche Limits für Kategorien fest, z. B. 400 € für Lebensmittel.">
-          <button class="btn primary" onClick=${() => openSheet(BudgetEditor, { spent })}>Budget anlegen</button>
+      ${!budgets.length ? html`
+        <${Empty} icon="🎯" title="Keine Budgets" text="Lege monatliche Limits für Kategorien fest, z. B. 400 € für Lebensmittel – gezählt wird jeweils vom 1. bis zum Monatsende.">
+          <button class="btn primary" onClick=${() => openSheet(BudgetEditor, {})}>Budget anlegen</button>
         <//>` : html`
         <${Section} header="Gesamt">${row('Alle Budgets', null, totalSpent, totalLimit)}<//>
-        <${Section} header="Kategorien">
-          ${state.budgets.map((b) => row(category(b.category).name, b.category, spent(b.category), b.limit, () => openSheet(BudgetEditor, { budget: b, spent })))}
+        <${Section} header="Kategorien" footer="Zeitraum ist immer der Kalendermonat. In der Vorschau zählt ein Budget als voll ausgeschöpft: Was noch übrig ist, wird bis Monatsende vom Kontostand abgezogen.">
+          ${budgets.map((b) => row(category(b.category).name, b, spentOf(b), b.limit, () => openSheet(BudgetEditor, { budget: b })))}
         <//>`}
     <//>`;
 }
 
-function BudgetEditor({ close, budget, spent }) {
+function BudgetEditor({ close, budget }) {
   const used = new Set(state.budgets.map((b) => b.category));
   const options = CATEGORIES.filter((c) => !c.income && c.id !== 'umbuchung' && (budget?.category === c.id || !used.has(c.id)));
   const [cat, setCat] = useState(budget?.category || options[0]?.id);
   const [limit, setLimit] = useState(budget?.limit ?? null);
+  const [accountId, setAccountId] = useState(budget ? budget.accountId || '' : selectedAccountId() || '');
+  const spent = cat ? budgetSpent({ category: cat, accountId: accountId || null }, monthKey(today())) : 0;
   const saveIt = () => {
     if (budget && budget.category !== cat) deleteBudget(budget);
-    save('budgets', { category: cat, limit: Math.abs(limit || 0) });
+    save('budgets', { category: cat, limit: Math.abs(limit || 0), accountId: accountId || null });
     close(true);
   };
   const remove = () => { deleteBudget(budget); close(true); };
   return html`
     <${Sheet} title=${budget ? 'Budget bearbeiten' : 'Neues Budget'} close=${() => close()} onSave=${saveIt} saveDisabled=${!cat || !limit}>
-      <${Section} footer=${cat ? `Diesen Monat bisher ausgegeben: ${euro(spent(cat))}` : null}>
+      <${Section} footer=${cat ? `Diesen Monat (ab dem 1.) bisher ausgegeben: ${euro(spent)}` : null}>
         <${Select} label="Kategorie" value=${cat} onChange=${setCat} options=${options.map((c) => ({ value: c.id, label: `${c.icon} ${c.name}` }))} />
+        ${state.accounts.length > 1 && html`<${Select} label="Konto" value=${accountId} onChange=${setAccountId}
+          options=${[{ value: '', label: 'Alle Konten' }, ...state.accounts.map((a) => ({ value: a.id, label: a.name }))]} />`}
         <${AmountInput} label="Limit pro Monat" value=${limit} onChange=${setLimit} />
       <//>
       ${budget && html`<${Section}><${Row} onClick=${remove} chevron=${false}><span class="grow danger">Budget löschen</span><//><//>`}
