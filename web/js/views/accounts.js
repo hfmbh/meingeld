@@ -193,6 +193,15 @@ function ColorSettings() {
     <//>`;
 }
 
+/** Firmenlogos aus dem Internet: standardmäßig aus */
+function LogoSettings() {
+  const [on, setOn] = useState(setting('merchantLogos', false));
+  return html`
+    <${Section} header="Firmenlogos" footer="Zeigt bei bekannten Geschäften (z. B. ALDI, TOTAL, Amazon) das echte Logo. Dafür fragt die App beim Icon-Dienst von DuckDuckGo nur die Webadresse des Geschäfts ab, z. B. „aldi-nord.de“ – nie Beträge, Datum, Verwendungszweck oder Kontodaten. Jedes Logo wird nur einmal geladen und dann auf dem Gerät gespeichert. Ohne Logo bleibt das Symbol.">
+      <${Toggle} label="Firmenlogos laden" checked=${on} onChange=${(v) => { setSetting('merchantLogos', v); setOn(v); }} />
+    <//>`;
+}
+
 function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: setPageTheme, folder: initialFolder, setFolder: setPageFolder }) {
   const [theme, setTheme] = useState(initialTheme);
   const [folder, setFolderState] = useState(initialFolder);
@@ -220,6 +229,7 @@ function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: s
           options=${[{ value: 'dark', label: 'Dunkel' }, { value: 'light', label: 'Hell' }, { value: 'auto', label: 'Automatisch' }]} /></div>
       <//>
       <${ColorSettings} />
+      <${LogoSettings} />
       <${Section} header="Import">
         <${Row} onClick=${() => openSheet(CsvHelp, {})}><span class="grow">So exportierst du Umsätze bei deiner Bank</span><//>
       <//>

@@ -742,3 +742,14 @@ test('Symbole nach Art des Geschäfts', async () => {
   assert.equal(merchantIcon('Döner Haus'), '🥙');
   assert.equal(merchantIcon('Christine Beispiel'), null);
 });
+
+test('Firmenlogos: bekannte Geschäfte → Webadresse', async () => {
+  const { merchantDomain, logoUrl } = await import('../web/js/logic/logos.js');
+  assert.equal(merchantDomain('TOTAL SERVICE STATION/Duisburg'), 'totalenergies.de');
+  assert.equal(merchantDomain('ALDI SUED'), 'aldi-sued.de');
+  assert.equal(merchantDomain('ALDI SE U. CO. KG/Beispielstr.'), 'aldi-nord.de');
+  assert.equal(merchantDomain('KODI FILIALE DUISBURG'), 'kodi.de');
+  assert.equal(merchantDomain('Erika Beispiel'), null);
+  assert.equal(merchantDomain('Gutachten Totalschaden'), null);
+  assert.equal(logoUrl('kodi.de'), 'https://icons.duckduckgo.com/ip3/kodi.de.ico');
+});
