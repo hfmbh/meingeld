@@ -43,6 +43,7 @@ Nach dem ersten Öffnen funktioniert die App auch offline. Die Texterkennung lä
 - Netto mit **Lohnsteuer nach dem amtlichen Programmablaufplan 2026**, Soli, Kirchensteuer, Renten-, Arbeitslosen-, Kranken- und Pflegeversicherung (auch freiwillig versichert mit Arbeitgeberzuschuss).
 - **„An QuantumCash übertragen“** legt das erwartete Gehalt als Vertrag „Gehalt“ mit Zahlungsplan an. Es erscheint im Zahlungsplan und in der Vorschau, und das echte Gehalt wird beim Eingang zugeordnet.
 - Die persönlichen Werte (Gehalt, Zulagen, Steuermerkmale) stehen nicht im Code, sondern in einem **Gehaltsprofil**, das nur auf dem Gerät liegt. Es lässt sich als Datei laden und sichern.
+- **Gehaltsabrechnung prüfen**: die PDF-Abrechnung (SAP-Entgeltabrechnung, z. B. Stahl NRW) einlesen. Die App vergleicht jede Lohnart mit ihrer Berechnung, schlägt geänderte Sätze vor (Vorher → Nachher, einzeln abwählbar), markiert abweichende Stunden für den Kalender und überträgt danach den tatsächlich überwiesenen Betrag. Gespeichert werden nur Beträge, nicht die Datei.
 
 ### Nebenkosten
 *Übersicht → Nebenkosten*: Strom, Gas, Fernwärme, Wasser, Müll, Grundsteuer, Hausgeld, Betriebskosten und Rundfunkbeitrag pro Jahr. Du siehst die bezahlten Abschläge, ein Diagramm pro Monat, Abrechnungen mit Nachzahlung oder Guthaben und Nebenkosten-Zahlungen, die noch keinem Vertrag zugeordnet sind.
