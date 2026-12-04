@@ -100,7 +100,7 @@ function DaySheet({ close, day, profile }) {
           options=${options.map((k) => ({ value: k, label: k === 'krankOhneAu' ? 'Krank o. AU' : k === 'krank' ? 'Krank' : DAY_KINDS[k] }))} /></div>
       <//>
       ${e.kind === 'mehrarbeit' && html`
-        <${Section} header="Mehrarbeit" footer=${`${fmtH(maHours)} Std. bezahlt. Zuschlag ${profile.mehrarbeitFreiPct ?? 50} %, nachts ${profile.mehrarbeitNachtPct ?? 50} %, sonntags ${profile.zuschlaege.sonntagPct} %, feiertags ${profile.zuschlaege.feiertagPct} %.`}>
+        <${Section} header="Mehrarbeit" footer=${`${fmtH(maHours)} Std. bezahlt. Zuschlag ${profile.mehrarbeitPct ?? 25} % für die ersten ${profile.mehrarbeitStufeStd ?? 2} Std., danach ${profile.mehrarbeitFreiPct ?? 50} %, nachts ${profile.mehrarbeitNachtPct ?? 50} %, sonntags ${profile.zuschlaege.sonntagPct} %, feiertags ${profile.zuschlaege.feiertagPct} % (Neujahr, 1. Mai, Ostern, Pfingsten, 1. Weihnachtstag ${profile.zuschlaege.feiertagHochPct ?? 150} %).`}>
           <div class="row"><${Segmented} value=${types.find((t) => t.start === e.from && t.end === e.to)?.name}
             onChange=${(name) => { const t = types.find((x) => x.name === name); set({ from: t.start, to: t.end, pauseMin: t.pauseMin ?? 30 }); }}
             options=${types.map((t) => ({ value: t.name, label: t.name }))} /></div>
@@ -109,7 +109,7 @@ function DaySheet({ close, day, profile }) {
           <${AmountInput} label="Pause (Minuten)" value=${e.pauseMin} onChange=${(v) => set({ pauseMin: v ?? 0 })} />
         <//>`}
       ${e.kind === 'schicht' && html`
-        <${Section} footer=${`Länger geblieben? Stunden nach ${shift.end} Uhr zählen als Mehrarbeit mit ${profile.mehrarbeitPct ?? 25} % Zuschlag.`}>
+        <${Section} footer=${`Länger geblieben? Stunden nach ${shift.end} Uhr zählen als Mehrarbeit: die ersten ${profile.mehrarbeitStufeStd ?? 2} Std. mit ${profile.mehrarbeitPct ?? 25} %, danach ${profile.mehrarbeitFreiPct ?? 50} %.`}>
           <${AmountInput} label="Mehrarbeit nach Schichtende (Std.)" value=${e.extraHours} onChange=${(v) => set({ extraHours: v ?? 0 })} />
         <//>`}
       ${!['urlaub', 'krank', 'krankOhneAu'].includes(e.kind) && html`
@@ -337,10 +337,13 @@ function SalaryProfileEditor({ close, profile }) {
         <${AmountInput} label="Samstag-Nacht %" value=${p.zuschlaege.samstagNachtPct} onChange=${(v) => sub('zuschlaege', { samstagNachtPct: num(v) })} />
         <${AmountInput} label="Sonntag %" value=${p.zuschlaege.sonntagPct} onChange=${(v) => sub('zuschlaege', { sonntagPct: num(v) })} />
         <${AmountInput} label="Feiertag %" value=${p.zuschlaege.feiertagPct} onChange=${(v) => sub('zuschlaege', { feiertagPct: num(v) })} />
+        <${AmountInput} label="Neujahr, 1. Mai, Ostern, Pfingsten, 25.12. %" value=${p.zuschlaege.feiertagHochPct} onChange=${(v) => sub('zuschlaege', { feiertagHochPct: num(v) })} />
+        <label class="row field"><span class="label">24./31.12. Zuschlag ab</span><input type="time" value=${p.heiligabendAb} onInput=${(e) => e.target.value && set({ heiligabendAb: e.target.value })} /></label>
       <//>
       <${Section} header="Mehrarbeit, Bereitschaft, Urlaub & Krankheit">
-        <${AmountInput} label="Mehrarbeit an freien Tagen %" value=${p.mehrarbeitFreiPct} onChange=${(v) => set({ mehrarbeitFreiPct: num(v) })} />
-        <${AmountInput} label="Mehrarbeit nach Schichtende %" value=${p.mehrarbeitPct} onChange=${(v) => set({ mehrarbeitPct: num(v) })} />
+        <${AmountInput} label="Mehrarbeit erste Stunden %" value=${p.mehrarbeitPct} onChange=${(v) => set({ mehrarbeitPct: num(v) })} />
+        <${AmountInput} label="… so viele Std. pro Tag" value=${p.mehrarbeitStufeStd} onChange=${(v) => set({ mehrarbeitStufeStd: num(v) })} />
+        <${AmountInput} label="Mehrarbeit weitere Stunden %" value=${p.mehrarbeitFreiPct} onChange=${(v) => set({ mehrarbeitFreiPct: num(v) })} />
         <${AmountInput} label="Mehrarbeit nachts %" value=${p.mehrarbeitNachtPct} onChange=${(v) => set({ mehrarbeitNachtPct: num(v) })} />
         <${AmountInput} label="Bereitschaft Mo–Sa €/Std." value=${p.bereitschaft.moSa} onChange=${(v) => sub('bereitschaft', { moSa: num(v) })} />
         <${AmountInput} label="Bereitschaft So/Feiertag €/Std." value=${p.bereitschaft.so} onChange=${(v) => sub('bereitschaft', { so: num(v) })} />

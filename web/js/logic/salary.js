@@ -38,6 +38,20 @@ export function holidays(y, state = 'NW') {
   return list;
 }
 
+/**
+ * Tage mit erhöhtem Feiertagszuschlag (Tarif Metall/Stahl NRW: 150 %): Neujahr, 1. Mai, Ostersonntag,
+ * Pfingstsonntag, 1. Weihnachtstag; 24.12. und 31.12. ab einer Uhrzeit (Standard 14 Uhr).
+ * Steuerfrei nach § 3b EStG: 150 % am 1. Mai, 24.12. ab 14 Uhr, 25./26.12.; 125 % an anderen Feiertagen.
+ */
+export function premiumDay(iso) {
+  const y = Number(iso.slice(0, 4));
+  const md = iso.slice(5);
+  const e = easter(y);
+  if (md === '01-01' || md === '05-01' || md === '12-25' || iso === e || iso === addDays(e, 49)) return 'hoch';
+  return null;
+}
+const stfreiHolidayPct = (iso, hol) => (['05-01', '12-25', '12-26'].includes(iso.slice(5)) ? 1.5 : hol[iso] ? 1.25 : 0.5);
+
 export const weekday = (iso) => { const { y, m, d } = parts(iso); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); }; // 0 = So
 
 /** Ist laut Rhythmus an diesem Tag Schicht? Der Rhythmus gilt auch vor dem Bezugstag (rückwärts fortgeschrieben). */
@@ -115,8 +129,11 @@ export function shiftPremiums(day, profile) {
     const svfrei = round2(Math.min(amount, hours * gSv * freePct));
     lines.push({ key, name, hours, rate, amount, stfrei, svfrei });
   };
-  if (day.holiday) {
-    add('feiertag', 'Feiertagszuschlag', h.total, (basis * z.feiertagPct) / 100, 1.25);
+  const hoch = premiumDay(day.date);
+  if (day.holiday || hoch) {
+    const hol = holidays(Number(day.date.slice(0, 4)), profile.state || 'NW');
+    const pct = hoch ? z.feiertagHochPct ?? 150 : z.feiertagPct;
+    add(hoch ? 'feiertagHoch' : 'feiertag', `Feiertagszuschlag ${pct} %`, h.total, (basis * pct) / 100, stfreiHolidayPct(day.date, hol));
   } else if (day.weekday === 0) {
     add('sonntag', 'Sonntagszuschlag', h.day, (basis * z.sonntagPct) / 100, 0.5);
     add('sonntag', 'Sonntagszuschlag', h.night, (basis * z.sonntagPct) / 100, 0.5);
@@ -134,11 +151,11 @@ export function shiftPremiums(day, profile) {
  * Stunden eines Zeitraums nach Art: tag, nacht (22–06 Uhr), satTag, satNacht, sonntag, feiertag.
  * Über Mitternacht zählt jede Minute zu ihrem Kalendertag. Die Pause wird vom größten Teil abgezogen.
  */
-export function classifyHours(date, start, end, pauseMin = 0, state = 'NW') {
+export function classifyHours(date, start, end, pauseMin = 0, state = 'NW', heiligabendAb = '14:00') {
   const s0 = minutes(start);
   let e0 = minutes(end);
   if (e0 <= s0) e0 += 24 * 60;
-  const b = { tag: 0, nacht: 0, satTag: 0, satNacht: 0, sonntag: 0, feiertag: 0 };
+  const b = { tag: 0, nacht: 0, satTag: 0, satNacht: 0, sonntag: 0, feiertag: 0, feiertagHoch: 0 };
   const holCache = {};
   for (let t = s0; t < e0; t++) {
     const iso = addDays(date, Math.floor(t / 1440));
@@ -147,7 +164,9 @@ export function classifyHours(date, start, end, pauseMin = 0, state = 'NW') {
     const mod = t % 1440;
     const night = mod < 360 || mod >= 1320;
     const wd = weekday(iso);
-    if (hol[iso]) b.feiertag++;
+    const silvester = (iso.endsWith('-12-24') || iso.endsWith('-12-31')) && mod >= minutes(heiligabendAb);
+    if (premiumDay(iso) || silvester) b.feiertagHoch++;
+    else if (hol[iso]) b.feiertag++;
     else if (wd === 0) b.sonntag++;
     else if (wd === 6) b[night ? 'satNacht' : 'satTag']++;
     else b[night ? 'nacht' : 'tag']++;
@@ -166,8 +185,8 @@ const endPlus = (hhmm, hours) => {
 };
 
 /** Mehrarbeit: Grundvergütung je Stunde und Zuschläge (Feiertag, Sonntag, Nacht, sonst tagPct) */
-export function overtimeLines(date, start, end, pauseMin, tagPct, profile) {
-  const h = classifyHours(date, start, end, pauseMin, profile.state || 'NW');
+export function overtimeLines(date, start, end, pauseMin, profile, alreadyToday = 0) {
+  const h = classifyHours(date, start, end, pauseMin, profile.state || 'NW', profile.heiligabendAb || '14:00');
   if (!(h.total > 0)) return [];
   const basis = profile.stundenBasis;
   const z = profile.zuschlaege;
@@ -182,10 +201,18 @@ export function overtimeLines(date, start, end, pauseMin, tagPct, profile) {
     lines.push({ key, name, hours, rate, amount, stfrei: r(Math.min(amount, hours * g * freePct)), svfrei: r(Math.min(amount, hours * gSv * freePct)) });
   };
   add('maGrund', 'Mehrarbeit (Stunden)', h.total, basis);
-  add('maFeiertag', 'Mehrarbeit Feiertag', h.feiertag, (basis * z.feiertagPct) / 100, 1.25);
+  const hol = holidays(Number(date.slice(0, 4)), profile.state || 'NW');
+  add('maFeiertagHoch', `Mehrarbeit Feiertag ${z.feiertagHochPct ?? 150} %`, h.feiertagHoch, (basis * (z.feiertagHochPct ?? 150)) / 100, stfreiHolidayPct(date, hol) > 1.25 ? 1.5 : 1.25);
+  add('maFeiertag', `Mehrarbeit Feiertag ${z.feiertagPct} %`, h.feiertag, (basis * z.feiertagPct) / 100, 1.25);
   add('maSonntag', 'Mehrarbeit Sonntag', h.sonntag, (basis * z.sonntagPct) / 100, 0.5);
   add('maNacht', 'Mehrarbeit Nacht', h.nacht + h.satNacht, (basis * (profile.mehrarbeitNachtPct ?? 50)) / 100, 0.25);
-  add('maTag', `Mehrarbeit ${tagPct} %`, h.tag + h.satTag, (basis * tagPct) / 100, 0);
+  // Tarif: die ersten Mehrarbeitsstunden eines Tages (Standard 2) mit 25 %, weitere mit 50 %
+  const tag = h.tag + h.satTag;
+  const first = Math.max(0, Math.min(tag, (profile.mehrarbeitStufeStd ?? 2) - alreadyToday));
+  const low = profile.mehrarbeitPct ?? 25;
+  const high = profile.mehrarbeitFreiPct ?? 50;
+  add('maTag', `Mehrarbeit ${low} %`, first, (basis * low) / 100, 0);
+  add('maTag2', `Mehrarbeit ${high} %`, round2(tag - first), (basis * high) / 100, 0);
   add('maNachtZ', 'Nachtzuschlag Mehrarbeit', h.nacht + h.satNacht, z.nachtProStd, 0.25);
   return lines;
 }
@@ -195,10 +222,10 @@ export function dayExtraLines(day, profile) {
   const shift = profile.rhythm.shift;
   const lines = [];
   if (day.kind === 'mehrarbeit') {
-    lines.push(...overtimeLines(day.date, day.from || shift.start, day.to || shift.end, day.pauseMin ?? shift.pauseMin, profile.mehrarbeitFreiPct ?? 50, profile));
+    lines.push(...overtimeLines(day.date, day.from || shift.start, day.to || shift.end, day.pauseMin ?? shift.pauseMin, profile));
   }
   if (day.kind === 'schicht' && day.extraHours > 0) {
-    lines.push(...overtimeLines(day.date, shift.end, endPlus(shift.end, day.extraHours), 0, profile.mehrarbeitPct ?? 25, profile));
+    lines.push(...overtimeLines(day.date, shift.end, endPlus(shift.end, day.extraHours), 0, profile));
   }
   if (day.bereitschaft > 0) {
     const b = profile.bereitschaft || {};
@@ -325,7 +352,7 @@ export function calcMonth(key, profile, month = {}) {
     netto, abzuege, auszahlung, payday: payday(key, profile),
     replacedExtras, shifts: worked.length, overtimeHours: round2(sum(dayLines.filter((l) => l.key === 'maGrund').map((l) => l.hours))),
     absentDays: days.filter((d) => d.planned === 'schicht' && ['urlaub', 'krank', 'krankOhneAu'].includes(d.kind)).length, sundays: worked.filter((d) => d.weekday === 0 && !d.holiday).length,
-    saturdays: worked.filter((d) => d.weekday === 6 && !d.holiday).length, holidaysWorked: worked.filter((d) => d.holiday).length,
+    saturdays: worked.filter((d) => d.weekday === 6 && !d.holiday).length, holidaysWorked: worked.filter((d) => d.holiday || premiumDay(d.date)).length,
   };
 }
 
@@ -343,9 +370,11 @@ export const DEFAULT_PROFILE = {
   fixed: [{ name: 'Grundgehalt', amount: 0 }],
   stundenBasis: 0,
   steuerGrundlohn: 0,
-  zuschlaege: { nachtProStd: 0, samstagProStd: 0, samstagNachtPct: 50, sonntagPct: 70, feiertagPct: 100 },
-  mehrarbeitPct: 25, // Verlängerung einer Schicht
-  mehrarbeitFreiPct: 50, // Mehrarbeit an freien Tagen
+  zuschlaege: { nachtProStd: 0, samstagProStd: 0, samstagNachtPct: 50, sonntagPct: 70, feiertagPct: 100, feiertagHochPct: 150 },
+  heiligabendAb: '14:00', // 24./31.12.: ab dieser Uhrzeit Zuschlag wie an hohen Feiertagen
+  mehrarbeitPct: 25, // die ersten Mehrarbeitsstunden eines Tages
+  mehrarbeitStufeStd: 2, // so viele Stunden pro Tag mit dem niedrigen Satz
+  mehrarbeitFreiPct: 50, // ab der 3. Mehrarbeitsstunde des Tages
   mehrarbeitNachtPct: 50,
   abwesenheitProStd: 0,
   urlaubProStd: 0,
