@@ -532,23 +532,31 @@ export function Budgets() {
     <//>`;
 }
 
-function BudgetEditor({ close, budget }) {
-  const used = new Set(state.budgets.map((b) => b.category));
-  const options = CATEGORIES.filter((c) => !c.income && c.id !== 'umbuchung' && (budget?.category === c.id || !used.has(c.id)));
-  const [cat, setCat] = useState(budget?.category || options[0]?.id);
+function BudgetEditor({ close, budget: initial }) {
+  // Pro Kategorie gibt es ein Budget: Kategorie mit vorhandenem Budget wählen = dieses bearbeiten
+  const options = CATEGORIES.filter((c) => !c.income && c.id !== 'umbuchung');
+  const existing = (id) => state.budgets.find((b) => b.category === id) || null;
+  const [cat, setCatState] = useState(initial?.category || options[0]?.id);
+  const budget = initial && initial.category === cat ? initial : existing(cat);
   const [limit, setLimit] = useState(budget?.limit ?? null);
   const [accountId, setAccountId] = useState(budget ? budget.accountId || '' : selectedAccountId() || '');
+  const setCat = (id) => {
+    setCatState(id);
+    const other = existing(id);
+    if (other && other !== initial) { setLimit(other.limit); setAccountId(other.accountId && accountById(other.accountId) ? other.accountId : ''); }
+  };
   const spent = cat ? budgetSpent({ category: cat, accountId: accountId || null }, monthKey(today())) : 0;
   const saveIt = () => {
-    if (budget && budget.category !== cat) deleteBudget(budget);
+    if (initial && initial.category !== cat) deleteBudget(initial);
     save('budgets', { category: cat, limit: Math.abs(limit || 0), accountId: accountId || null });
     close(true);
   };
   const remove = () => { deleteBudget(budget); close(true); };
+  const elsewhere = budget && budget !== initial;
   return html`
     <${Sheet} title=${budget ? 'Budget bearbeiten' : 'Neues Budget'} close=${() => close()} onSave=${saveIt} saveDisabled=${!cat || !limit}>
-      <${Section} footer=${cat ? `Diesen Monat (ab dem 1.) bisher ausgegeben: ${euro(spent)}` : null}>
-        <${Select} label="Kategorie" value=${cat} onChange=${setCat} options=${options.map((c) => ({ value: c.id, label: `${c.icon} ${c.name}` }))} />
+      <${Section} footer=${cat ? `${elsewhere ? `Für ${category(cat).name} gibt es schon ein Budget${budget.accountId && accountById(budget.accountId) ? ` (${accountById(budget.accountId).name})` : ''} – es wird hier geändert. ` : ''}Diesen Monat (ab dem 1.) bisher ausgegeben: ${euro(spent)}` : null}>
+        <${Select} label="Kategorie" value=${cat} onChange=${setCat} options=${options.map((c) => ({ value: c.id, label: `${c.icon} ${c.name}${existing(c.id) && existing(c.id) !== initial ? ' · Budget vorhanden' : ''}` }))} />
         ${state.accounts.length > 1 && html`<${Select} label="Konto" value=${accountId} onChange=${setAccountId}
           options=${[{ value: '', label: 'Alle Konten' }, ...state.accounts.map((a) => ({ value: a.id, label: a.name }))]} />`}
         <${AmountInput} label="Limit pro Monat" value=${limit} onChange=${setLimit} />
