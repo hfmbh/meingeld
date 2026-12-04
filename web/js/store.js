@@ -576,7 +576,7 @@ const blobToDataURL = (blob) => new Promise((resolve) => {
 export async function exportBackup() {
   const pages = await getAll('pages');
   const data = {
-    app: 'MeinGeld', format: 1, exportedAt: new Date().toISOString(),
+    app: 'QuantumCash', format: 1, exportedAt: new Date().toISOString(),
     accounts: state.accounts, transactions: state.transactions, rules: state.rules, budgets: state.budgets,
     contracts: state.contracts, receipts: state.receipts,
     settings: Object.entries(state.settings).map(([key, value]) => ({ key, value })),
@@ -587,7 +587,7 @@ export async function exportBackup() {
 
 export async function importBackup(text) {
   const data = JSON.parse(text);
-  if (data.app !== 'MeinGeld') throw new Error('Das ist keine MeinGeld-Sicherung.');
+  if (data.app !== 'QuantumCash' && data.app !== 'MeinGeld') throw new Error('Das ist keine QuantumCash-Sicherung.');
   await deleteEverything();
   const pages = await Promise.all((data.pages || []).map(async (p) => ({
     id: p.id, receiptId: p.receiptId, index: p.index, type: p.type, blob: await (await fetch(p.data)).blob(),

@@ -1,4 +1,4 @@
-// MeinGeld – Bankverbindung über Enable Banking (Cloudflare Worker)
+// QuantumCash – Bankverbindung über Enable Banking (Cloudflare Worker)
 //
 // Dieser Worker hält den privaten Schlüssel deiner Enable-Banking-Anwendung geheim und reicht
 // nur die Anfragen weiter, die die App braucht. Er speichert nichts.

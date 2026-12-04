@@ -63,13 +63,13 @@ export async function createBackup() {
       // Feste Namen 1–3 im Wechsel: Beim Speichern in denselben Ordner „Ersetzen“ wählen,
       // dann liegen dort immer nur die letzten drei Sicherungen.
       const slot = (setting('backupSlot', 0) % KEEP_BACKUPS) + 1;
-      await navigator.share({ files: [file(`MeinGeld-Sicherung-${slot}.json`)], title: 'MeinGeld-Sicherung' });
+      await navigator.share({ files: [file(`QuantumCash-Sicherung-${slot}.json`)], title: 'QuantumCash-Sicherung' });
       setSetting('backupSlot', slot);
       backupDone();
       toast(`Sicherung ${slot} von ${KEEP_BACKUPS} erstellt`);
       return true;
     }
-    const name = `MeinGeld-Sicherung-${today()}.json`;
+    const name = `QuantumCash-Sicherung-${today()}.json`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = name;
@@ -181,9 +181,9 @@ function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: s
   };
   const unpick = async () => { await forgetFolder(); setFolder(null); toast('Sicherungsordner entfernt'); };
   const folderFooter = folderSupported()
-    ? `Mit festem Ordner landet jede Sicherung dort, und es bleiben nur die neuesten ${KEEP_BACKUPS}; ältere MeinGeld-Sicherungen löscht die App. Andere Dateien im Ordner bleiben unberührt. Automatisch gesichert wird beim Schließen oder Wechseln in eine andere App, wenn sich seit der letzten Sicherung etwas geändert hat.`
+    ? `Mit festem Ordner landet jede Sicherung dort, und es bleiben nur die neuesten ${KEEP_BACKUPS}; ältere QuantumCash-Sicherungen löscht die App. Andere Dateien im Ordner bleiben unberührt. Automatisch gesichert wird beim Schließen oder Wechseln in eine andere App, wenn sich seit der letzten Sicherung etwas geändert hat.`
     : IS_MOBILE()
-      ? `Die Sicherungen heißen abwechselnd „MeinGeld-Sicherung-1“ bis „-${KEEP_BACKUPS}“. Im Teilen-Menü „In Dateien sichern“ wählen, immer denselben Ordner (am besten in iCloud Drive) und bei Nachfrage „Ersetzen“ – dann liegen dort immer nur die letzten ${KEEP_BACKUPS}. Nach Änderungen erinnert die Übersicht ans Sichern.`
+      ? `Die Sicherungen heißen abwechselnd „QuantumCash-Sicherung-1“ bis „-${KEEP_BACKUPS}“. Im Teilen-Menü „In Dateien sichern“ wählen, immer denselben Ordner (am besten in iCloud Drive) und bei Nachfrage „Ersetzen“ – dann liegen dort immer nur die letzten ${KEEP_BACKUPS}. Nach Änderungen erinnert die Übersicht ans Sichern.`
       : 'Dieser Browser kann keinen festen Ordner nutzen (geht in Chrome oder Edge). Jede Sicherung wird heruntergeladen – alte bitte selbst löschen. Nach Änderungen erinnert die Übersicht ans Sichern.';
   return html`
     <${Sheet} title="Einstellungen" close=${() => close()} cancelLabel="Fertig">
@@ -202,7 +202,7 @@ function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: s
             <${Row} onClick=${unpick} chevron=${false}><span class="grow link-text">Ordner nicht mehr verwenden</span><//>`}`}
         <${Row} onClick=${() => { close(); doImport(); }} chevron=${false}><span class="grow link-text">Sicherung wiederherstellen</span><//>
       <//>
-      <${Section} header="Daten" footer=${`MeinGeld Version ${APP_VERSION}`}>
+      <${Section} header="Daten" footer=${`QuantumCash Version ${APP_VERSION}`}>
         <${Row} onClick=${() => loadDemo()} chevron=${false}><span class="grow link-text">Demo-Daten laden</span><//>
         <${Row} onClick=${() => removeDemo()} chevron=${false}><span class="grow link-text">Demo-Daten entfernen</span><//>
         <${Row} onClick=${() => { close(); wipe(); }} chevron=${false}><span class="grow danger">Alle Daten löschen</span><//>

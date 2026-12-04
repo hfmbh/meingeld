@@ -60,7 +60,7 @@ export function folderErrorText(e) {
   const n = e?.name || '';
   if (n === 'NoWrite') return 'Ohne Schreibrecht geht es nicht – bitte beim Nachfragen „Zulassen“ wählen.';
   if (n === 'SecurityError' || n === 'NotAllowedError') {
-    return 'Dieser Ordner ist gesperrt (z. B. „Download“ oder „Dokumente“ direkt). Bitte darin einen eigenen Unterordner wie „MeinGeld“ anlegen und den wählen.';
+    return 'Dieser Ordner ist gesperrt (z. B. „Download“ oder „Dokumente“ direkt). Bitte darin einen eigenen Unterordner wie „QuantumCash“ anlegen und den wählen.';
   }
   return `Ordner konnte nicht gewählt werden (${n || 'Fehler'}${e?.message ? `: ${e.message}` : ''}).`;
 }

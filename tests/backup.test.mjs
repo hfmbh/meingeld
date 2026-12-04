@@ -5,7 +5,7 @@ import { BACKUP_RE, backupName, backupsToDelete } from '../web/js/logic/backup.j
 
 test('Dateiname mit Datum und Uhrzeit', () => {
   const n = backupName(new Date(2026, 11, 3, 9, 5, 7));
-  assert.equal(n, 'MeinGeld-Sicherung-2026-12-03-090507.json');
+  assert.equal(n, 'QuantumCash-Sicherung-2026-12-03-090507.json');
   assert.match(n, BACKUP_RE);
 });
 
@@ -15,7 +15,7 @@ test('nur die neuesten drei Sicherungen bleiben, andere Dateien unberührt', () 
     'MeinGeld-Sicherung-2026-12-01-080000.json',
     'MeinGeld-Sicherung-2026-12-03-090507.json',
     'MeinGeld-Sicherung-2026-12-02-200000.json',
-    'MeinGeld-Sicherung-2026-12-03-101010.json',
+    'QuantumCash-Sicherung-2026-12-03-101010.json', // neuer Name
     'Urlaubsfoto.jpg', 'MeinGeld-Sicherung-Kopie.json',
   ];
   assert.deepEqual(backupsToDelete(names, 3), ['MeinGeld-Sicherung-2026-12-01-080000.json', 'MeinGeld-Sicherung-2026-11-01.json']);

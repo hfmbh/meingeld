@@ -1,4 +1,4 @@
-# MeinGeld – deine Finanzen als Web-App
+# QuantumCash – deine Finanzen als Web-App
 
 Eine private Finanz-App, die im Browser läuft und sich wie eine App auf dem Home-Bildschirm installieren lässt (iPhone, Android, PC). Alle Daten bleiben **nur auf deinem Gerät**: Es gibt keinen Server und kein Konto, und auch die Texterkennung läuft lokal.
 
