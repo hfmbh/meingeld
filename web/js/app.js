@@ -126,5 +126,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (hadController && !reloaded) { reloaded = true; location.reload(); }
   });
-  navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    reg.update();
+    // Auf dem Handy bleibt die App oft im Hintergrund offen: beim Zurückkehren nach einer neuen Version fragen
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
 }
