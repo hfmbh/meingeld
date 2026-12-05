@@ -88,6 +88,29 @@ const dayLabel = (d) => {
   return t;
 };
 const fmtH = (h) => String(round2(h)).replace('.', ',');
+/** „12:30“, „-3:15“ oder „12,5“ → Stunden als Zahl (null bei ungültiger Eingabe) */
+export function parseHM(text) {
+  const t = String(text ?? '').trim().replace(/^[−–]/, '-');
+  if (!t) return 0;
+  let m = t.match(/^(-?)(\d{1,4}):([0-5]?\d)$/);
+  if (m) return (m[1] ? -1 : 1) * (Number(m[2]) + Number(m[3]) / 60);
+  m = t.match(/^-?\d{1,4}(?:[.,]\d+)?$/);
+  return m ? Number(t.replace(',', '.')) : null;
+}
+
+/** Eingabefeld für Stunden im Format hh:mm (auch negativ) */
+function HoursInput({ label, value, onChange }) {
+  const [text, setText] = useState(fmtHM(value || 0));
+  const parsed = parseHM(text);
+  return html`
+    <label class="row field">
+      <span class="label">${label}</span>
+      <input inputmode="text" class=${`num ${parsed === null ? 'negative' : ''}`} value=${text} placeholder="0:00" aria-label=${label}
+        onInput=${(e) => { setText(e.target.value); const v = parseHM(e.target.value); if (v !== null) onChange(Math.round(v * 60) / 60); }}
+        onBlur=${() => { if (parseHM(text) !== null) setText(fmtHM(parseHM(text))); }} />
+    </label>`;
+}
+
 /** Mehrarbeitsstunden als hh:mm (7,75 → 7:45) */
 const fmtHM = (h) => {
   const mins = Math.round(Math.abs(h) * 60);
@@ -327,7 +350,7 @@ export function Salary() {
         <div class="row"><b class="grow">Gesamtbrutto</b><b class="num">${euro(r.brutto)}</b></div>
         ${(r.kontoHours > 0 || r.makHours > 0 || konto !== 0) && html`
           <div class="row"><span class="grow">Mehrarbeitskonto<br /><span class="muted small">${[
-            r.kontoHours > 0 && `+${fmtHM(r.kontoHours)} Std. (Grundvergütung über ${profile.mehrarbeitAuszahlungMaxStd} Std., Wert ca. ${euro(r.kontoValue)})`,
+            r.kontoHours > 0 && `+${fmtHM(r.kontoHours)} Std. (Grundvergütung über ${fmtHM(profile.mehrarbeitAuszahlungMaxStd)} Std., Wert ca. ${euro(r.kontoValue)})`,
             r.makHours > 0 && `−${fmtHM(r.makHours)} Std. Freizeit (${r.makDays} × MAK)`,
             `Stand Ende ${fmtMonth(key)}`,
           ].filter(Boolean).join(' · ')}</span></span><span class=${`num ${konto < 0 ? 'negative' : ''}`}>${fmtHM(konto)} Std.</span></div>`}
@@ -577,8 +600,8 @@ function SalaryProfileEditor({ close, profile }) {
         <${AmountInput} label="Wegepauschale je Bereitschaftswoche" value=${p.bereitschaft.wegepauschaleWoche} onChange=${(v) => sub('bereitschaft', { wegepauschaleWoche: num(v) })} />
         <${AmountInput} label="Zulage Urlaub €/Std." value=${p.urlaubProStd} onChange=${(v) => set({ urlaubProStd: num(v) })} />
         <${AmountInput} label="Zulage Krankheit €/Std." value=${p.krankProStd} onChange=${(v) => set({ krankProStd: num(v) })} />
-        <${AmountInput} label="Mehrarbeit ausgezahlt bis Std./Monat" value=${p.mehrarbeitAuszahlungMaxStd} onChange=${(v) => set({ mehrarbeitAuszahlungMaxStd: num(v) })} />
-        <${AmountInput} label="Mehrarbeitskonto Startstand (Std.)" value=${p.mehrarbeitskontoStart} onChange=${(v) => set({ mehrarbeitskontoStart: v ?? 0 })} />
+        <${HoursInput} label="Mehrarbeit ausgezahlt bis (hh:mm/Monat)" value=${p.mehrarbeitAuszahlungMaxStd} onChange=${(v) => set({ mehrarbeitAuszahlungMaxStd: Math.max(0, v) })} />
+        <${HoursInput} label="Mehrarbeitskonto Startstand (hh:mm)" value=${p.mehrarbeitskontoStart} onChange=${(v) => set({ mehrarbeitskontoStart: v })} />
       <//>
 
       <${LinesEditor} title="Weitere Beträge pro Monat (Durchschnitt)" lines=${p.extras} withFree onChange=${(extras) => set({ extras })}
