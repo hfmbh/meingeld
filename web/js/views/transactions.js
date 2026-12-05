@@ -191,13 +191,28 @@ export function TransactionsList({ params }) {
     return () => window.removeEventListener('scroll', onScroll);
   }, [groups.length, oldestFirst]);
   // Beim Öffnen bei „Heute“ beginnen – geplante Zahlungen stehen darüber (nach oben scrollen)
+  const scrollToToday = (behavior = 'auto') => {
+    const el = [...(listRef.current?.querySelectorAll('[data-day]') || [])].find((x) => x.dataset.day <= now);
+    const nav = document.querySelector('.nav');
+    window.scrollTo({ top: el ? el.getBoundingClientRect().top + window.scrollY - (nav?.getBoundingClientRect().height || 0) : 0, behavior });
+  };
   useEffect(() => {
     if (restoring.current !== null) { restoring.current = null; return; }
     if (oldestFirst || (!planned.length && !budgets.length)) return;
-    const el = [...(listRef.current?.querySelectorAll('[data-day]') || [])].find((x) => x.dataset.day <= now);
-    const nav = document.querySelector('.nav');
-    if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - (nav?.getBoundingClientRect().height || 0));
+    scrollToToday();
   }, [oldestFirst]);
+  // Reiter „Umsätze“ erneut antippen: zurück zu „Heute“
+  const reselectRef = useRef(null);
+  reselectRef.current = (e) => {
+    if (e.detail !== 'umsaetze' || oldestFirst) return;
+    e.preventDefault();
+    scrollToToday('smooth');
+  };
+  useEffect(() => {
+    const on = (e) => reselectRef.current(e);
+    window.addEventListener('tab-reselect', on);
+    return () => window.removeEventListener('tab-reselect', on);
+  }, []);
   const shownDay = top || (groups[0]?.day && !oldestFirst && groups[0].day > now ? groups[0].day : now);
   const shownBalance = balanceAt(shownDay);
 
