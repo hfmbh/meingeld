@@ -49,10 +49,12 @@ function PlannedRow({ item }) {
 }
 
 /** Budget des Monats: was noch ausgegeben werden darf, mit Balken */
-function BudgetRow({ b }) {
+function BudgetRow({ b, period }) {
   const over = b.spent > b.limit;
+  const q = new URLSearchParams({ kategorie: b.category, von: period.from, bis: period.to });
+  if (b.accountId && accountById(b.accountId)) q.set('konto', b.accountId);
   return html`
-    <${Row} href="#/budgets" chevron=${false} className="tx-row tx-future tx-budget">
+    <${Row} href=${`#/umsaetze?${q}`} chevron=${false} className="tx-row tx-future tx-budget">
       <${CategoryIcon} id=${b.category} size=${40} />
       <span class="grow ellipsis">
         <span class="ellipsis tx-title">${category(b.category).name}</span>
@@ -85,12 +87,14 @@ export function TransactionsList({ params }) {
   const [search, setSearch] = useState(saved?.search || '');
   const [cat, setCat] = useState(saved ? saved.cat : params.kategorie || null);
   const [month, setMonth] = useState(saved ? saved.month : params.monat || null);
+  // Zeitraum (z. B. aus einem Budget: von Gehalt bis Gehalt)
+  const [range, setRange] = useState(saved ? saved.range : params.von && params.bis ? { from: params.von, to: params.bis } : null);
   const [oldestFirst, setOldestFirst] = useState(saved?.oldestFirst || false);
   const [top, setTop] = useState(null); // Tag oben im Bild (für die Kontostand-Leiste)
   const [searchOpen, setSearchOpen] = useState(saved ? saved.searchOpen : !!params.kategorie);
   const restoring = useRef(saved ? saved.scrollY : null);
   const stateRef = useRef({});
-  stateRef.current = { pkey, search, cat, month, oldestFirst, searchOpen };
+  stateRef.current = { pkey, search, cat, month, range, oldestFirst, searchOpen };
   // Scrollposition beim Antippen merken: beim Seitenwechsel springt die App sonst vorher schon nach oben
   const leaveY = useRef(0);
   useEffect(() => {
@@ -117,6 +121,7 @@ export function TransactionsList({ params }) {
   const list = all.filter((t) => {
     if (cat && t.category !== cat) return false;
     if (month && !t.date.startsWith(month)) return false;
+    if (range && (t.date < range.from || t.date > range.to)) return false;
     if (!q) return true;
     return transactionTitle(t).toLowerCase().includes(q)
       || (t.purpose || '').toLowerCase().includes(q)
@@ -125,7 +130,7 @@ export function TransactionsList({ params }) {
   }).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 
   // Geplante Zahlungen bis Ende nächsten Monats (nur ohne Filter)
-  const showPlanned = !q && !cat && !month;
+  const showPlanned = !q && !cat && !month && !range;
   const planned = showPlanned
     ? [...monthPlan(monthKey(now), accountId), ...monthPlan(monthKey(addMonths(now, 1)), accountId)]
       // Umbuchung mit dem Gehalt noch nicht gemacht? Dann steht sie unter heute
@@ -235,6 +240,7 @@ export function TransactionsList({ params }) {
     <${Page} title=${title} backTo=${params.kategorie ? '' : undefined} sub=${bar}
       actions=${html`<button class=${`icon-btn ${searchOpen ? 'active' : ''}`} aria-label="Suchen und filtern" onClick=${() => { if (searchOpen) { setSearch(''); setCat(params.kategorie || null); } setSearchOpen(!searchOpen); }}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg></button><button class="icon-btn" aria-label="Umsatz hinzufügen" disabled=${!state.accounts.length} onClick=${() => openSheet(TransactionEditor, { preset: cat, accountId })}>＋</button>`}>
       <${AccountSwitch} />
+      ${range && html`<div class="filter-note">${fmtShort(range.from)} – ${fmtShort(range.to)} · ${euro(-sum(list.filter((t) => t.amount < 0 && isIncluded(t)).map((t) => t.amount)))} ausgegeben · <button class="link small" onClick=${() => setRange(null)}>alle Zeiträume</button></div>`}
       ${month && html`<div class="filter-note">${fmtMonth(month)} · <button class="link small" onClick=${() => setMonth(null)}>alle Monate</button></div>`}
       ${!q && !cat && !month && visiblePairs().length > 0 && html`<${Section}><${DuplicatesRow} /><//>`}
       ${!q && !cat && !month && html`<${PlanSummaryRow} />`}
@@ -244,7 +250,7 @@ export function TransactionsList({ params }) {
         ${groups.map((d) => html`
           <div class=${`tx-day ${d.day > now ? 'future' : ''}`} data-day=${d.day}>
             <div class="tx-day-head"><span>${dayLabel(d.day, now)}</span>${d.items.length > 1 ? html`<span class="num">${euro(sum(d.items.map((t) => t.amount)))}</span>` : ''}</div>
-            ${(d.budgets || []).map((b) => html`<${BudgetRow} b=${b} />`)}
+            ${(d.budgets || []).map((b) => html`<${BudgetRow} b=${b} period=${budgetNow.period} />`)}
             ${d.planned.map((i) => html`<${PlannedRow} item=${i} />`)}
             ${d.items.map((t) => html`<${TransactionRow} t=${t} />`)}
           </div>`)}
