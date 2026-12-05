@@ -23,7 +23,7 @@ const DOMAINS = [
   ['easypark.de', ['easypark']], ['sixt.de', ['=sixt']], ['ionity.eu', ['ionity']],
   // Bahn, Bus, Reisen
   ['bahn.de', ['deutsche bahn', 'db vertrieb', 'db fernverkehr', 'db regio', 'db bahn']], ['flixbus.de', ['flixbus', 'flixtrain']],
-  ['dvg-duisburg.de', ['=dvg', 'duisburger verkehrs']], ['ruhrbahn.de', ['ruhrbahn']], ['rheinbahn.de', ['rheinbahn']], ['bogestra.de', ['bogestra']],
+  ['ruhrbahn.de', ['ruhrbahn']], ['rheinbahn.de', ['rheinbahn']], ['bogestra.de', ['bogestra']],
   ['vrr.de', ['=vrr']], ['uber.com', ['=uber', 'uber eats']], ['free-now.com', ['free now', 'freenow']], ['bolt.eu', ['=bolt']],
   ['lufthansa.com', ['lufthansa']], ['ryanair.com', ['ryanair']], ['eurowings.com', ['eurowings']], ['easyjet.com', ['easyjet']], ['condor.com', ['condor']],
   ['booking.com', ['booking.com']], ['airbnb.de', ['airbnb']], ['tui.com', ['=tui']], ['expedia.de', ['expedia']],
@@ -53,7 +53,7 @@ const DOMAINS = [
   ['telekom.de', ['telekom']], ['vodafone.de', ['vodafone']], ['o2online.de', ['=o2', 'telefonica']], ['1und1.de', ['1&1', '1und1']],
   ['congstar.de', ['congstar']], ['drillisch-online.de', ['drillisch']], ['winsim.de', ['winsim']], ['fraenk.de', ['fraenk']], ['freenet.de', ['freenet']],
   ['eon.de', ['e.on', '=eon']], ['vattenfall.de', ['vattenfall']], ['enbw.com', ['enbw']], ['rwe.com', ['=rwe']], ['tibber.com', ['tibber']],
-  ['swdu.de', ['stadtwerke duisburg']], ['rundfunkbeitrag.de', ['rundfunk', 'beitragsservice']],
+  ['rundfunkbeitrag.de', ['rundfunk', 'beitragsservice']],
   // Versicherungen, Banken
   ['allianz.de', ['allianz']], ['huk.de', ['=huk', 'huk-coburg']], ['axa.de', ['=axa']], ['ergo.de', ['=ergo']], ['devk.de', ['=devk']],
   ['arag.de', ['=arag']], ['debeka.de', ['debeka']], ['tk.de', ['techniker krankenkasse']], ['aok.de', ['=aok']],
