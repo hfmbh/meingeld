@@ -104,6 +104,38 @@ export function dayEntry(value) {
   return value.kind === 'extra' ? { ...value, kind: 'mehrarbeit' } : value;
 }
 
+/**
+ * Wiederkehrende Rufbereitschaft: profile.bereitschaftPlan = { start (Montag der Woche), everyWeeks, freiMehrarbeit }.
+ * Gilt ab `start` für 7 Tage, dann alle `everyWeeks` Wochen (nicht rückwirkend).
+ */
+export function standbyWeekStart(iso, plan) {
+  if (!plan?.start || !(plan.everyWeeks > 0) || iso < plan.start) return null;
+  const off = daysBetween(plan.start, iso) % (plan.everyWeeks * 7);
+  return off < 7 ? addDays(iso, -off) : null;
+}
+
+/** Nächste Bereitschaftswochen ab einem Datum: [{ from, to }] */
+export function nextStandbyWeeks(plan, fromIso, count = 4) {
+  if (!plan?.start || !(plan.everyWeeks > 0)) return [];
+  let start = plan.start;
+  while (addDays(start, 6) < fromIso) start = addDays(start, plan.everyWeeks * 7);
+  return Array.from({ length: count }, (_, i) => {
+    const from = addDays(start, i * plan.everyWeeks * 7);
+    return { from, to: addDays(from, 6) };
+  });
+}
+
+/** Eintrag eines Tages aus der geplanten Bereitschaftswoche (oder null) */
+export function standbyPlanEntry(iso, profile) {
+  const plan = profile.bereitschaftPlan;
+  const weekStart = standbyWeekStart(iso, plan);
+  if (!weekStart) return null;
+  const shift = isShiftDay(iso, profile.rhythm);
+  const entry = { kind: shift ? 'schicht' : plan.freiMehrarbeit ? 'mehrarbeit' : 'frei', bereitschaft: { from: STANDBY_FROM, to: STANDBY_TO } };
+  if (iso === weekStart) entry.bereitschaftWoche = true;
+  return entry;
+}
+
 /** Tage eines Monats mit Art (Schicht/Frei/Urlaub/…), Wochentag und Feiertag */
 export function monthDays(key, profile, overrides = {}) {
   const [y, m] = key.split('-').map(Number);
@@ -112,8 +144,10 @@ export function monthDays(key, profile, overrides = {}) {
   for (let d = 1; d <= daysInMonth(y, m); d++) {
     const iso = isoFromParts(y, m, d);
     const planned = isShiftDay(iso, profile.rhythm) ? 'schicht' : 'frei';
-    const entry = dayEntry(overrides[iso]);
-    out.push({ ...entry, date: iso, weekday: weekday(iso), holiday: hol[iso] || null, planned, kind: entry.kind || planned });
+    // Eigener Eintrag geht vor; sonst gilt die geplante Bereitschaftswoche
+    const plan = overrides[iso] ? null : standbyPlanEntry(iso, profile);
+    const entry = plan || dayEntry(overrides[iso]);
+    out.push({ ...entry, date: iso, weekday: weekday(iso), holiday: hol[iso] || null, planned, kind: entry.kind || planned, fromPlan: !!plan });
   }
   return out;
 }
@@ -344,7 +378,7 @@ function busyOf(day, profile) {
 }
 
 /** Tag laut Rhythmus (ohne Einträge) */
-const plannedDay = (iso, profile) => ({ date: iso, kind: isShiftDay(iso, profile.rhythm) ? 'schicht' : 'frei' });
+const plannedDay = (iso, profile) => ({ date: iso, kind: isShiftDay(iso, profile.rhythm) ? 'schicht' : 'frei', ...(standbyPlanEntry(iso, profile) || {}) });
 
 export function standbyLines(day, profile) {
   const b = profile.bereitschaft || {};
@@ -357,7 +391,7 @@ export function standbyLines(day, profile) {
   // alte Einträge: nur Stunden
   if (typeof bs === 'number') {
     const sunday = day.holiday || day.weekday === 0;
-    const rate = sunday ? b.so : b.moSa;
+    const rate = premiumDay(day.date) ? b.feiertagHoch || b.feiertag || b.so : day.holiday ? b.feiertag || b.so : sunday ? b.so : b.moSa;
     if (bs > 0 && rate > 0) lines.push({ key: sunday ? 'bereitSo' : 'bereitMoSa', name: sunday ? 'Bereitschaft So/Feiertag' : 'Bereitschaft Mo–Sa', hours: bs, rate, amount: round2(bs * rate), stfrei: 0, svfrei: 0 });
     return lines;
   }
@@ -367,7 +401,7 @@ export function standbyLines(day, profile) {
   const next = day.next || plannedDay(addDays(day.date, 1), profile);
   for (const [a, z] of busyOf(next, profile).busy) busy.push([a + 1440, z + 1440]);
   const [s0, e0] = range(bs.from || STANDBY_FROM, bs.to || STANDBY_TO);
-  const counts = { moSa: 0, sa22: 0, so: 0 };
+  const counts = { moSa: 0, sa22: 0, so: 0, feiertag: 0, hoch: 0 };
   const holCache = {};
   const classOf = (t) => {
     const iso = addDays(day.date, Math.floor(t / 1440));
@@ -375,9 +409,12 @@ export function standbyLines(day, profile) {
     const hol = (holCache[y] ||= holidays(y, profile.state || 'NW'));
     const mod = t % 1440;
     const wd = weekday(iso);
-    if ((hol[iso] || wd === 0) && mod >= 360) return 'so';
+    // hoher Feiertag: Neujahr, Ostersonntag, 1. Mai, Pfingstsonntag, 25.12.
+    const holKind = premiumDay(iso) ? 'hoch' : hol[iso] ? 'feiertag' : null;
+    if (holKind && mod >= 360) return holKind;
+    if (wd === 0 && mod >= 360) return 'so';
     if (wd === 0 || (wd === 6 && mod >= 1320)) return 'sa22';
-    if (hol[iso]) return 'so';
+    if (holKind) return holKind;
     return 'moSa';
   };
   for (let t = s0; t < e0; t++) {
@@ -392,7 +429,9 @@ export function standbyLines(day, profile) {
   };
   add('bereitMoSa', 'Bereitschaft Mo–Sa', counts.moSa, b.moSa);
   add('bereitSa22', 'Bereitschaft Sa ab 22 Uhr', counts.sa22, b.saAb22 || b.moSa);
-  add('bereitSo', 'Bereitschaft So/Feiertag', counts.so, b.so);
+  add('bereitSo', 'Bereitschaft Sonntag', counts.so, b.so);
+  add('bereitFeiertag', 'Bereitschaft Feiertag', counts.feiertag, b.feiertag || b.so);
+  add('bereitFeiertagHoch', 'Bereitschaft hoher Feiertag', counts.hoch, b.feiertagHoch || b.feiertag || b.so);
   return lines;
 }
 
@@ -564,7 +603,8 @@ export const DEFAULT_PROFILE = {
   abwesenheitProStd: 0,
   urlaubProStd: 0,
   krankProStd: 0,
-  bereitschaft: { moSa: 0, saAb22: 0, so: 0, wegepauschaleWoche: 0 },
+  bereitschaft: { moSa: 0, saAb22: 0, so: 0, feiertag: 0, feiertagHoch: 0, wegepauschaleWoche: 0 },
+  bereitschaftPlan: { start: null, everyWeeks: 8, freiMehrarbeit: true }, // wiederkehrende Bereitschaftswoche
   extras: [],
   oneTime: [],
   sonstigeBisher: 0,
@@ -584,6 +624,7 @@ export function normalizeProfile(p) {
     steuer: { ...d.steuer, ...p?.steuer },
     sv: { ...d.sv, ...p?.sv },
     bereitschaft: { ...d.bereitschaft, ...p?.bereitschaft },
+    bereitschaftPlan: { ...d.bereitschaftPlan, ...p?.bereitschaftPlan },
   };
 }
 

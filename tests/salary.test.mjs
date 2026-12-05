@@ -253,3 +253,39 @@ test('Rufbereitschaft standardmäßig 06:00 bis 06:00, Arbeit am nächsten Morge
   const wedFree = { ...wed, next: { date: '2027-02-04', kind: 'frei' } };
   assert.equal(standbyLines(wedFree, p).find((l) => l.key === 'bereitMoSa').hours, 16.75);
 });
+
+test('Bereitschaftswoche alle 8 Wochen, freie Tage als Mehrarbeit (erfundene Werte)', async () => {
+  const { nextStandbyWeeks, standbyWeekStart } = await import('../web/js/logic/salary.js');
+  const plan = { start: '2026-12-28', everyWeeks: 8, freiMehrarbeit: true };
+  assert.deepEqual(nextStandbyWeeks(plan, '2026-12-05', 3), [
+    { from: '2026-12-28', to: '2027-01-03' }, { from: '2027-02-22', to: '2027-02-28' }, { from: '2027-04-19', to: '2027-04-25' },
+  ]);
+  assert.equal(standbyWeekStart('2027-01-03', plan), '2026-12-28');
+  assert.equal(standbyWeekStart('2027-01-04', plan), null);
+  assert.equal(standbyWeekStart('2026-11-02', plan), null); // nicht rückwirkend
+  const p = normalizeProfile({ ...profile, bereitschaft: { moSa: 1, so: 2, wegepauschaleWoche: 10 }, bereitschaftPlan: plan });
+  const days = monthDays('2026-12', p).filter((d) => d.date >= '2026-12-28');
+  assert.ok(days.every((d) => d.bereitschaft && d.fromPlan));
+  assert.ok(days.every((d) => (d.planned === 'frei' ? d.kind === 'mehrarbeit' : d.kind === 'schicht')));
+  assert.equal(days.filter((d) => d.bereitschaftWoche).length, 1);
+  // Eigener Eintrag geht vor
+  const own = monthDays('2026-12', p, { '2026-12-29': { kind: 'urlaub' } }).find((d) => d.date === '2026-12-29');
+  assert.equal(own.kind, 'urlaub'); assert.ok(!own.bereitschaft);
+  const r = calcMonth('2026-12', p);
+  assert.ok(r.lines.some((l) => l.key === 'wegepauschale'));
+});
+
+test('Bereitschaft an Feiertag und hohem Feiertag mit eigenem Satz (erfundene Werte)', async () => {
+  const { standbyLines } = await import('../web/js/logic/salary.js');
+  const p = normalizeProfile({ ...profile, bereitschaft: { moSa: 1, saAb22: 2, so: 3, feiertag: 4, feiertagHoch: 5 } });
+  const free = (date, weekday, holiday) => ({ date, weekday, holiday, kind: 'frei', bereitschaft: { from: '06:00', to: '06:00' }, next: { date: '', kind: 'frei' } });
+  // Neujahr 2027 (Freitag): hoher Feiertag 06–24 Uhr, danach Samstag 0–6 Uhr = Mo–Sa
+  const ny = standbyLines(free('2027-01-01', 5, 'Neujahr'), p);
+  assert.deepEqual(ny.map((l) => [l.key, l.hours]), [['bereitMoSa', 6], ['bereitFeiertagHoch', 18]]);
+  // Christi Himmelfahrt 2027 (Donnerstag 06.05.): normaler Feiertag
+  const ch = standbyLines(free('2027-05-06', 4, 'Christi Himmelfahrt'), p);
+  assert.deepEqual(ch.map((l) => [l.key, l.rate]), [['bereitMoSa', 1], ['bereitFeiertag', 4]]);
+  // Ohne eigene Feiertagssätze gilt der Sonntagssatz
+  const old = standbyLines(free('2027-05-06', 4, 'Christi Himmelfahrt'), normalizeProfile({ ...profile, bereitschaft: { moSa: 1, so: 3 } }));
+  assert.equal(old.find((l) => l.key === 'bereitFeiertag').rate, 3);
+});
