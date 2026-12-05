@@ -61,7 +61,8 @@ export const COST_TYPES = [
 /** Art der Kfz-Kosten */
 export function costType(t, contractCategory = null) {
   const f = fold([t.counterparty, t.purpose].filter(Boolean).join(' '));
-  if (/hauptzollamt|kfz-?\s*steuer|kraftfahrzeugsteuer/.test(f)) return 'steuer';
+  // Kfz-Steuer geht an Hauptzollamt bzw. Bundeskasse (z. B. „Bundeskasse DO Trier“)
+  if (/hauptzollamt|bundeskasse|kfz-?\s*steuer|kraftfahrzeugsteuer/.test(f)) return 'steuer';
   if (t.category === 'versicherungen' || contractCategory === 'versicherungen' || INSURER_RE.test(f)) return 'versicherung';
   if (t.category === 'steuern' || contractCategory === 'steuern') return 'steuer';
   if (/\btuv\b|dekra|\bgtu\b|\bhu\b|\bau\b|prufstelle|prufzentrum|hauptuntersuchung|werkstatt|reifen|inspektion|autohaus|\batu\b|reparatur/.test(f)) return 'werkstatt';

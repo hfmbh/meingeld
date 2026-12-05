@@ -50,8 +50,11 @@ const typeOf = (t) => costType(t, t.contractId ? contractById(t.contractId)?.cat
  */
 function costsOf(key, from = addMonths(today(), -12)) {
   const byType = Object.fromEntries(COST_TYPES.map((ct) => [ct.id, 0]));
-  const contracts = state.contracts.filter((c) => plateKey(c.plate) === key && contractActive(c) && c.amount > 0);
   const contractType = (c) => costType({ counterparty: c.name, purpose: '', category: c.category }, c.category);
+  // Kfz-Steuer wird höchstens vierteljährlich gezahlt – als „monatlich“ erkannt ist der Rhythmus falsch:
+  // dann lieber die echten Zahlungen der letzten 12 Monate nehmen
+  const plausible = (c) => contractType(c) !== 'steuer' || interval(c.interval).monthlyFactor <= 1 / 3;
+  const contracts = state.contracts.filter((c) => plateKey(c.plate) === key && contractActive(c) && c.amount > 0 && plausible(c));
   const covered = new Set(contracts.map(contractType));
   const ids = new Set(contracts.map((c) => c.id));
   const yearly = contracts.map((c) => ({ c, type: contractType(c), amount: c.amount * interval(c.interval).monthlyFactor * 12 }));
