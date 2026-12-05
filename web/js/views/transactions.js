@@ -80,20 +80,29 @@ let lastList = null;
 
 export function TransactionsList({ params }) {
   const pkey = JSON.stringify(params || {});
-  const saved = lastList && lastList.pkey === pkey ? lastList : null;
+  // Zurück aus einem Umsatz (oder Beleg/Vertrag von dort): Liste wie verlassen; sonst frisch bei „Heute“
+  const saved = lastList && lastList.pkey === pkey && lastList.detail && Date.now() - lastList.at < 60 * 60 * 1000 ? lastList : null;
   const [search, setSearch] = useState(saved?.search || '');
   const [cat, setCat] = useState(saved ? saved.cat : params.kategorie || null);
   const [month, setMonth] = useState(saved ? saved.month : params.monat || null);
   const [oldestFirst, setOldestFirst] = useState(saved?.oldestFirst || false);
   const [top, setTop] = useState(null); // Tag oben im Bild (für die Kontostand-Leiste)
   const [searchOpen, setSearchOpen] = useState(saved ? saved.searchOpen : !!params.kategorie);
-  const restoring = useRef(saved && (saved.search || saved.cat !== (params.kategorie || null) || saved.month !== (params.monat || null)) ? saved.scrollY : null);
+  const restoring = useRef(saved ? saved.scrollY : null);
   const stateRef = useRef({});
   stateRef.current = { pkey, search, cat, month, oldestFirst, searchOpen };
+  // Scrollposition beim Antippen merken: beim Seitenwechsel springt die App sonst vorher schon nach oben
+  const leaveY = useRef(0);
+  useEffect(() => {
+    const remember = () => { leaveY.current = window.scrollY; };
+    document.addEventListener('click', remember, true);
+    return () => document.removeEventListener('click', remember, true);
+  }, []);
   useEffect(() => () => {
     const st = stateRef.current;
     const filtered = st.search || st.cat !== (params.kategorie || null) || st.month !== (params.monat || null);
-    lastList = st.searchOpen || filtered ? { ...st, scrollY: window.scrollY } : null;
+    const detail = /^#\/(umsatz|beleg|vertrag)\//.test(location.hash);
+    lastList = { ...st, searchOpen: st.searchOpen || filtered, scrollY: leaveY.current, at: Date.now(), detail };
   }, []);
   useEffect(() => {
     if (restoring.current === null) return;
