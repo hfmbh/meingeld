@@ -253,3 +253,24 @@ test('Rufbereitschaft standardmäßig 06:00 bis 06:00, Arbeit am nächsten Morge
   const wedFree = { ...wed, next: { date: '2027-02-04', kind: 'frei' } };
   assert.equal(standbyLines(wedFree, p).find((l) => l.key === 'bereitMoSa').hours, 16.75);
 });
+
+test('Bereitschaftswoche alle 8 Wochen, freie Tage als Mehrarbeit (erfundene Werte)', async () => {
+  const { nextStandbyWeeks, standbyWeekStart } = await import('../web/js/logic/salary.js');
+  const plan = { start: '2026-12-28', everyWeeks: 8, freiMehrarbeit: true };
+  assert.deepEqual(nextStandbyWeeks(plan, '2026-12-05', 3), [
+    { from: '2026-12-28', to: '2027-01-03' }, { from: '2027-02-22', to: '2027-02-28' }, { from: '2027-04-19', to: '2027-04-25' },
+  ]);
+  assert.equal(standbyWeekStart('2027-01-03', plan), '2026-12-28');
+  assert.equal(standbyWeekStart('2027-01-04', plan), null);
+  assert.equal(standbyWeekStart('2026-11-02', plan), null); // nicht rückwirkend
+  const p = normalizeProfile({ ...profile, bereitschaft: { moSa: 1, so: 2, wegepauschaleWoche: 10 }, bereitschaftPlan: plan });
+  const days = monthDays('2026-12', p).filter((d) => d.date >= '2026-12-28');
+  assert.ok(days.every((d) => d.bereitschaft && d.fromPlan));
+  assert.ok(days.every((d) => (d.planned === 'frei' ? d.kind === 'mehrarbeit' : d.kind === 'schicht')));
+  assert.equal(days.filter((d) => d.bereitschaftWoche).length, 1);
+  // Eigener Eintrag geht vor
+  const own = monthDays('2026-12', p, { '2026-12-29': { kind: 'urlaub' } }).find((d) => d.date === '2026-12-29');
+  assert.equal(own.kind, 'urlaub'); assert.ok(!own.bereitschaft);
+  const r = calcMonth('2026-12', p);
+  assert.ok(r.lines.some((l) => l.key === 'wegepauschale'));
+});

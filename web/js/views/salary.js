@@ -4,9 +4,9 @@
 
 import { coverFor, coverSettings } from './cover.js';
 import { html, useState } from '../lib.js';
-import { AmountInput, Labeled, Page, Row, Section, Segmented, Select, Sheet, TextInput, Toggle } from '../components.js';
+import { AmountInput, DateInput, Labeled, Page, Row, Section, Segmented, Select, Sheet, TextInput, Toggle } from '../components.js';
 import { applyProposals, comparePayslip, hourDiffs, parsePayslip, slipRecord } from '../logic/payslip.js';
-import { DAY_KINDS, STANDBY_FROM, STANDBY_TO, TAF_PRO_JAHR, DEFAULT_PROFILE, calcMonth, classifyHours, dayEntry, dayExtraLines, isShiftDay, normalizeProfile, profileComplete, shiftOfDay, shiftPremiums } from '../logic/salary.js';
+import { DAY_KINDS, STANDBY_FROM, STANDBY_TO, TAF_PRO_JAHR, DEFAULT_PROFILE, calcMonth, classifyHours, dayEntry, dayExtraLines, isShiftDay, nextStandbyWeeks, normalizeProfile, profileComplete, shiftOfDay, shiftPremiums } from '../logic/salary.js';
 import { contractById, saveContract, setSetting, setting, state } from '../store.js';
 import { chooseAction, link, openSheet, toast } from '../ui.js';
 import { addDays, addMonths, euro, fmtDate, fmtMonth, monthKey, round2, sum, today } from '../util.js';
@@ -131,7 +131,7 @@ function DaySheet({ close, day, profile }) {
 
   const save = () => {
     const entry = entryOf();
-    const plain = Object.keys(entry).length === 1 && entry.kind === day.planned;
+    const plain = !day.fromPlan && Object.keys(entry).length === 1 && entry.kind === day.planned;
     close({ entry: plain ? null : entry, week: e.ganzeWoche && !!e.bereitschaft });
   };
   const weekdays = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
@@ -548,6 +548,14 @@ function SalaryProfileEditor({ close, profile }) {
         <${AmountInput} label="Feiertag %" value=${p.zuschlaege.feiertagPct} onChange=${(v) => sub('zuschlaege', { feiertagPct: num(v) })} />
         <${AmountInput} label="Neujahr, 1. Mai, Ostern, Pfingsten, 25.12. %" value=${p.zuschlaege.feiertagHochPct} onChange=${(v) => sub('zuschlaege', { feiertagHochPct: num(v) })} />
         <label class="row field"><span class="label">24./31.12. Zuschlag ab</span><input type="time" value=${p.heiligabendAb} onInput=${(e) => e.target.value && set({ heiligabendAb: e.target.value })} /></label>
+      <//>
+      <${Section} header="Bereitschaftswoche" footer=${p.bereitschaftPlan.start
+        ? `Nächste: ${nextStandbyWeeks(p.bereitschaftPlan, today(), 4).map((w) => `${fmtDate(w.from).slice(0, 6)}–${fmtDate(w.to).slice(0, 6)}`).join(', ')} – jeder Tag der Woche bekommt Rufbereitschaft 06:00–06:00, der erste Tag die Wegepauschale${p.bereitschaftPlan.freiMehrarbeit ? ', freie Tage werden Mehrarbeitsschichten' : ''}. Im Kalender lässt sich jeder Tag einzeln ändern.`
+        : 'Montag der nächsten Bereitschaftswoche eintragen – die App trägt die Woche dann regelmäßig in den Kalender ein.'}>
+        <${DateInput} label="Nächste Woche ab (Montag)" value=${p.bereitschaftPlan.start} onChange=${(v) => sub('bereitschaftPlan', { start: v })} />
+        <${Select} label="Wiederholung" value=${String(p.bereitschaftPlan.everyWeeks)} onChange=${(v) => sub('bereitschaftPlan', { everyWeeks: Number(v) })}
+          options=${[2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => ({ value: String(n), label: `alle ${n} Wochen` }))} />
+        <${Toggle} label="An freien Tagen Mehrarbeit eintragen" checked=${p.bereitschaftPlan.freiMehrarbeit} onChange=${(v) => sub('bereitschaftPlan', { freiMehrarbeit: v })} />
       <//>
       <${Section} header="Mehrarbeit, Bereitschaft, Urlaub & Krankheit">
         <${AmountInput} label="Mehrarbeit erste Stunden %" value=${p.mehrarbeitPct} onChange=${(v) => set({ mehrarbeitPct: num(v) })} />

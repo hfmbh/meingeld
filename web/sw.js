@@ -2,7 +2,7 @@
 // App-Dateien: zuerst aus dem Cache, im Hintergrund aktualisieren (stale-while-revalidate).
 // Große Bibliotheken (Texterkennung, PDF) werden beim ersten Gebrauch geladen und dann zwischengespeichert.
 
-const VERSION = 'meingeld-v2.4';
+const VERSION = 'meingeld-v2.5';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/version.js', 'js/lib.js', 'js/ui.js', 'js/util.js', 'js/store.js', 'js/components.js', 'js/ocr.js', 'js/demo.js',
