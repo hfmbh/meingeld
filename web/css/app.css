@@ -764,3 +764,8 @@ a.hero:active { transform: scale(0.98); }
 /* Firmenlogo (Favicon) auf weißem Grund */
 .logo-icon { display: inline-grid; place-items: center; flex: none; border-radius: 12px; background: #fff; overflow: hidden; }
 .logo-icon img { width: 62%; height: 62%; object-fit: contain; }
+
+/* Sperrbildschirm (Face ID) */
+.lock-screen { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; text-align: center; }
+.lock-screen h1 { font-size: 20px; margin: 0 0 8px; }
+.lock-icon { font-size: 54px; }

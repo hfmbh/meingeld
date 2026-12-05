@@ -15,6 +15,7 @@ import { CoverPage } from './views/cover.js';
 import { autoSync, handleBankRedirect } from './views/bank.js';
 import { pendingRedirect } from './bank.js';
 import { autoBackup } from './backup-folder.js';
+import { initLock, isLocked, onLock, resetPasskey, unlock } from './lock.js';
 
 const TABS = [
   { route: '', label: 'Übersicht', icon: 'M3 12a9 9 0 1 0 9-9v9H3Z M13 2.5A9 9 0 0 1 21.5 11H13V2.5Z', match: ['', 'nebenkosten', 'budgets', 'vorschau', 'fahrzeuge', 'fahrzeug'] },
@@ -71,8 +72,37 @@ function Toasts() {
   return message ? html`<div class="toast" role="status">${message}</div>` : null;
 }
 
+// Sperrbildschirm (Face ID) – die Daten werden erst nach dem Entsperren angezeigt
+function LockScreen() {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const attempt = async (fn = unlock) => {
+    setBusy(true);
+    try { if (!(await fn())) setFailed(true); } catch { setFailed(true); }
+    setBusy(false);
+  };
+  useEffect(() => {
+    attempt();
+    const onVisible = () => { if (document.visibilityState === 'visible') attempt(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+  const reset = async () => {
+    if (confirm('Neuen Passkey für die Sperre anlegen? Das iPhone fragt dazu Face ID oder den Gerätecode ab.')) attempt(async () => { await resetPasskey(); return true; });
+  };
+  return html`
+    <div class="lock-screen">
+      <div class="lock-icon" aria-hidden="true">🔒</div>
+      <h1>QuantumCash ist gesperrt</h1>
+      <button class="btn primary" disabled=${busy} onClick=${() => attempt()}>Mit Face ID entsperren</button>
+      ${failed && html`<button class="link small" onClick=${reset}>Klappt nicht? Passkey neu einrichten</button>`}
+    </div>`;
+}
+
 function App() {
   useStore();
+  const [locked, setLocked] = useState(isLocked());
+  useEffect(() => onLock(setLocked), []);
   const sheets = useSheets();
   const [r, setR] = useState(currentRoute());
   useEffect(() => {
@@ -85,6 +115,7 @@ function App() {
   }, [sheets]);
 
   if (!state.ready) return html`<div class="loading"><span class="spinner"></span></div>`;
+  if (locked) return html`<${LockScreen} />`;
 
   return html`
     <div class="app">
@@ -114,6 +145,7 @@ function reselect(e, route) {
 // Rückkehr von der Bank: auf der Konten-Seite weitermachen
 if (pendingRedirect() && (!location.hash || location.hash === '#/')) history.replaceState(null, '', `${location.pathname}${location.search}#/konten`);
 
+initLock();
 init().then(() => {
   render(html`<${App} />`, document.getElementById('app'));
   if (pendingRedirect()) handleBankRedirect();

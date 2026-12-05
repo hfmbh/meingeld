@@ -28,6 +28,7 @@ import { TransactionRow } from './transactions.js';
 import { budgetPeriod, budgetSpent, budgetsInSelection, salaryStarts, shiftPeriod } from './forecast.js';
 import { AccountSwitch, selectedAccountId } from './account-filter.js';
 import { BACKGROUNDS, COLOR_PRESETS, applyColors, readColors } from '../colors.js';
+import { disableLock, enableLock, lockConfig, lockSupported, setLockAfter } from '../lock.js';
 
 const formatIban = (iban) => (iban ? iban.replace(/\s/g, '').toUpperCase().replace(/(.{4})/g, '$1 ').trim() : '');
 
@@ -255,6 +256,7 @@ function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: s
       <${Section} header="Import">
         <${Row} onClick=${() => openSheet(CsvHelp, {})}><span class="grow">So exportierst du Umsätze bei deiner Bank</span><//>
       <//>
+      <${LockSettings} />
       <${Section} header="Sicherung" footer=${folderFooter}>
         ${folderSupported() && html`
           <${Row} onClick=${pick} chevron=${false}><span class="grow">Sicherungsordner<br /><span class="muted small">${folder ? `„${folder.name}“ – die letzten ${KEEP_BACKUPS} Sicherungen` : 'Noch keiner – jede Sicherung wird einzeln gespeichert'}</span></span><span class="link-text">${folder ? 'Ändern' : 'Wählen'}</span><//>
@@ -268,6 +270,28 @@ function SettingsSheet({ close, doImport, wipe, theme: initialTheme, setTheme: s
         <${Row} onClick=${() => removeDemo()} chevron=${false}><span class="grow link-text">Demo-Daten entfernen</span><//>
         <${Row} onClick=${() => { close(); wipe(); }} chevron=${false}><span class="grow danger">Alle Daten löschen</span><//>
       <//>
+    <//>`;
+}
+
+// Face-ID-Sperre (nur auf diesem Gerät gespeichert)
+function LockSettings() {
+  const [supported, setSupported] = useState(null);
+  const [cfg, setCfg] = useState(lockConfig());
+  useEffect(() => { lockSupported().then(setSupported); }, []);
+  if (!supported) return null;
+  const toggle = async (on) => {
+    try {
+      if (on) { await enableLock(60); toast('Sperre eingeschaltet'); }
+      else if (await disableLock()) toast('Sperre ausgeschaltet');
+    } catch { toast(on ? 'Sperre wurde nicht eingeschaltet' : 'Sperre bleibt eingeschaltet'); }
+    setCfg(lockConfig());
+  };
+  return html`
+    <${Section} header="Sperre" footer="Beim Öffnen fragt die App nach Face ID (oder dem iPhone-Code). Die Einstellung gilt nur auf diesem Gerät. Der Schlüssel heißt in der Passwörter-App „QuantumCash-Sperre“ – bitte nicht löschen.">
+      <${Toggle} label="Mit Face ID sperren" checked=${!!cfg?.id} onChange=${toggle} />
+      ${cfg?.id && html`<${Select} label="Sperren nach" value=${String(cfg.after ?? 60)}
+        onChange=${(v) => { setLockAfter(Number(v)); setCfg(lockConfig()); }}
+        options=${[{ value: '0', label: 'Sofort' }, { value: '60', label: '1 Minute' }, { value: '300', label: '5 Minuten' }, { value: '900', label: '15 Minuten' }]} />`}
     <//>`;
 }
 
