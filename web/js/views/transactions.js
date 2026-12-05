@@ -135,9 +135,10 @@ export function TransactionsList({ params }) {
       .filter((i) => i.kind !== 'recurring' || i.amount > 0)
     : [];
 
-  // Budgets: der Rest des Monats steht unter „Morgen“ und zählt zum Kontostand der Zukunft
+  // Budgets: der Rest bis zum nächsten Gehalt steht unter „Morgen“ und zählt zum Kontostand der Zukunft
   const budgetDay = addDays(now, 1);
-  const budgets = showPlanned && budgetDay.slice(0, 7) === now.slice(0, 7) ? budgetInput(now, accountId).list : [];
+  const budgetNow = showPlanned ? budgetInput(now, accountId) : null;
+  const budgets = budgetNow && budgetDay <= budgetNow.period.to ? budgetNow.list : [];
 
   // Kontostand am Ende jedes Tages (aus allen Umsätzen, auch wenn gefiltert wird); Zukunft mit den geplanten Zahlungen
   const current = round2(sum(selectedAccounts(accountId).filter(Boolean).map(balance)));

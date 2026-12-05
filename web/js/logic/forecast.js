@@ -62,24 +62,53 @@ export function project({ balance, items, now, to, daily = 0 }) {
 const monthEnd = (iso) => addDays(startOfMonth(addMonths(startOfMonth(iso), 1)), -1);
 
 /**
- * Budgets als voll ausgeschöpft annehmen: Was im laufenden Monat noch übrig ist (`remaining`),
- * wird gleichmäßig auf die restlichen Tage bis Monatsende verteilt; ab dem nächsten Monat
- * gilt jeweils das ganze Limit (`limit`), verteilt auf alle Tage des Monats.
- * Ergebnis: Tagesbeträge [{ date, amount }] (negativ), Summe bis Monatsende = Rest.
+ * Budget-Zeitraum zu einem Datum: von Gehalt bis Gehalt.
+ * starts = sortierte Gehaltstage (YYYY-MM-DD). Vor dem ersten bzw. nach dem letzten bekannten Gehalt
+ * wird monatlich weitergerechnet; ohne Gehaltstage gilt der Kalendermonat.
+ * Ergebnis: { from, to } (beide einschließlich)
  */
-export function budgetItems({ remaining = 0, limit = 0, now, to }) {
+export function periodAt(date, starts = []) {
+  if (!starts?.length) return { from: startOfMonth(date), to: monthEnd(date) };
+  let from = null;
+  for (const s of starts) { if (s <= date) from = s; else break; }
+  if (!from) {
+    // vor dem ersten bekannten Gehalt: monatlich zurückrechnen
+    let k = -1;
+    while (addMonths(starts[0], k) > date) k--;
+    from = addMonths(starts[0], k);
+    return { from, to: addDays(k === -1 ? starts[0] : addMonths(starts[0], k + 1), -1) };
+  }
+  let next = starts.find((s) => s > from);
+  if (!next) {
+    // nach dem letzten bekannten Gehalt: monatlich weiterrechnen (vom letzten Gehalt aus, ohne Verschieben)
+    const last = from;
+    let k = 0;
+    while (addMonths(last, k + 1) <= date) k++;
+    from = addMonths(last, k);
+    next = addMonths(last, k + 1);
+  }
+  return { from, to: addDays(next, -1) };
+}
+
+/**
+ * Budgets als voll ausgeschöpft annehmen: Was im laufenden Zeitraum noch übrig ist (`remaining`),
+ * wird gleichmäßig auf die restlichen Tage bis zum Ende des Zeitraums verteilt; in jedem weiteren Zeitraum
+ * gilt das ganze Limit (`limit`), verteilt auf seine Tage. Zeitraum = Kalendermonat oder – mit `starts` – von Gehalt bis Gehalt.
+ * Ergebnis: Tagesbeträge [{ date, amount }] (negativ), Summe bis Zeitraumende = Rest.
+ */
+export function budgetItems({ remaining = 0, limit = 0, now, to, starts = null }) {
+  const period = (d) => periodAt(d, starts);
   const out = [];
-  const first = monthEnd(now);
+  const first = period(now).to;
   if (remaining > 0) {
     const days = daysBetween(now, first);
     if (days <= 0) out.push({ date: now, amount: -remaining });
     else for (let d = addDays(now, 1); d <= first && d <= to; d = addDays(d, 1)) out.push({ date: d, amount: -remaining / days });
   }
   if (limit > 0) {
-    for (let start = addDays(first, 1), guard = 0; start <= to && guard < 30; start = addDays(monthEnd(start), 1), guard++) {
-      const end = monthEnd(start);
-      const days = daysBetween(start, end) + 1;
-      for (let d = start; d <= end && d <= to; d = addDays(d, 1)) out.push({ date: d, amount: -limit / days });
+    for (let p = period(addDays(first, 1)), guard = 0; p.from <= to && guard < 30; p = period(addDays(p.to, 1)), guard++) {
+      const days = daysBetween(p.from, p.to) + 1;
+      for (let d = p.from; d <= p.to && d <= to; d = addDays(d, 1)) out.push({ date: d, amount: -limit / days });
     }
   }
   return out;

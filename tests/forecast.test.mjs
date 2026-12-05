@@ -100,3 +100,20 @@ test('budget: Folgemonat mit vollem Limit, letzter Tag des Monats', () => {
   assert.equal(f.points[0].balance, 800);
   assert.equal(f.end.balance, 200);
 });
+
+test('Budget-Zeitraum von Gehalt bis Gehalt', async () => {
+  const { periodAt, budgetItems } = await import('../web/js/logic/forecast.js');
+  const starts = ['2026-10-30', '2026-11-27', '2026-12-30', '2027-01-29'];
+  assert.deepEqual(periodAt('2026-12-05', starts), { from: '2026-11-27', to: '2026-12-29' });
+  assert.deepEqual(periodAt('2026-12-30', starts), { from: '2026-12-30', to: '2027-01-28' });
+  // nach dem letzten bekannten Gehalt monatlich weiter, davor ebenso
+  assert.deepEqual(periodAt('2027-03-05', starts), { from: '2027-02-28', to: '2027-03-28' });
+  assert.deepEqual(periodAt('2026-10-10', starts), { from: '2026-09-30', to: '2026-10-29' });
+  // ohne Gehalt: Kalendermonat
+  assert.deepEqual(periodAt('2026-12-05', []), { from: '2026-12-01', to: '2026-12-31' });
+  // Rest bis zum nächsten Gehalt verteilen, danach je Zeitraum das volle Limit
+  const items = budgetItems({ remaining: 240, limit: 300, now: '2026-12-05', to: '2027-01-28', starts });
+  const sumTo = (d) => Math.round(-items.filter((o) => o.date <= d).reduce((a, o) => a + o.amount, 0) * 100) / 100;
+  assert.equal(sumTo('2026-12-29'), 240);
+  assert.equal(sumTo('2027-01-28'), 540);
+});

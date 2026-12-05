@@ -4,12 +4,13 @@ import { html, useState } from '../lib.js';
 import { AmountInput, CategoryIcon, CountUp, Labeled, Page, Row, Section, Segmented } from '../components.js';
 import { category, interval } from '../logic/categories.js';
 import { detect } from '../logic/detector.js';
-import { budgetItems, detectIncome, forecast, occurrences } from '../logic/forecast.js';
-import { balance, contractActive, isIncluded, nextPayment, setSetting, setting, state } from '../store.js';
+import { budgetItems, detectIncome, forecast, occurrences, periodAt } from '../logic/forecast.js';
+import { dueDates } from '../logic/plan.js';
+import { balance, contractActive, isIncluded, nextPayment, paymentBase, setSetting, setting, state } from '../store.js';
 import { link } from '../ui.js';
 import { coverAccounts, coverSeries, isCoverFlow } from './cover.js';
 import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
-import { addDays, addMonths, euro, fmtDate, fmtDateLong, fmtDay, fmtMonth, monthKey, startOfMonth, sum, today } from '../util.js';
+import { addDays, addMonths, daysBetween, euro, fmtDate, fmtDateLong, fmtDay, fmtMonth, monthKey, startOfMonth, sum, today } from '../util.js';
 
 const endOfMonth = (iso, plus = 0) => addDays(startOfMonth(addMonths(startOfMonth(iso), plus + 1)), -1);
 
@@ -57,24 +58,62 @@ export function budgetsInSelection(accountId = selectedAccountId()) {
   return state.budgets.filter((b) => !own(b) || selectedAccounts(null).some((a) => a.id === b.accountId));
 }
 
-export function budgetInput(now = today(), accountId = selectedAccountId()) {
-  const list = budgetsInSelection(accountId);
-  const month = monthKey(now);
-  const rows = list.map((b) => ({ ...b, spent: budgetSpent(b, month), left: 0 }));
-  for (const r of rows) r.left = Math.max(0, r.limit - r.spent);
-  return { list: rows, remaining: sum(rows.map((r) => r.left)), limit: sum(rows.map((r) => r.limit)) };
+// ---------- Budget-Zeitraum: von Gehalt bis Gehalt ----------
+
+let startsCache = { key: null, value: [] };
+
+/** Gehaltstage (tatsächlicher Eingang, sonst geplanter Termin) – Grundlage der Budget-Zeiträume */
+export function salaryStarts() {
+  const key = `${today()}|${state.transactions.length}|${state.contracts.length}|${state.contracts.map((c) => c.schedule?.length || 0).join(',')}`;
+  if (startsCache.key === key) return startsCache.value;
+  const from = addMonths(today(), -24);
+  const to = addMonths(today(), 15);
+  const dates = new Set();
+  const salaries = state.contracts.filter((c) => c.category === 'gehalt');
+  for (const c of salaries) {
+    const paid = state.transactions.filter((t) => t.contractId === c.id && t.amount > 0);
+    for (const d of dueDates({ anchor: paymentBase(c), intervalId: c.interval, from, to, startDate: c.startDate, endDate: c.endDate, schedule: c.schedule?.length ? c.schedule : null })) {
+      // Gehalt früher oder später eingegangen? Dann beginnt der Zeitraum mit dem echten Eingang
+      const real = paid.find((t) => Math.abs(daysBetween(d, t.date)) <= 7);
+      dates.add(real ? real.date : d);
+    }
+  }
+  // Ohne Gehaltsvertrag: gebuchte Gehälter (Kategorie Gehalt), höchstens einer pro Monat
+  if (!dates.size) {
+    const byMonth = new Map();
+    for (const t of state.transactions) if (t.category === 'gehalt' && t.amount > 0 && !t.planned) {
+      const k = t.date.slice(0, 7);
+      if (!byMonth.has(k) || t.amount > byMonth.get(k).amount) byMonth.set(k, t);
+    }
+    for (const t of byMonth.values()) dates.add(t.date);
+  }
+  const value = [...dates].sort();
+  startsCache = { key, value };
+  return value;
 }
 
-/** Ausgaben eines Budgets in einem Monat (YYYY-MM) */
-export function budgetSpent(b, month) {
-  return -sum(state.transactions.filter((t) => isIncluded(t) && t.category === b.category && t.amount < 0 && t.date.startsWith(month)
+/** Budget-Zeitraum, in dem ein Datum liegt: { from, to } */
+export const budgetPeriod = (date = today()) => periodAt(date, salaryStarts());
+export const shiftPeriod = (p, dir) => budgetPeriod(dir > 0 ? addDays(p.to, 1) : addDays(p.from, -1));
+
+export function budgetInput(now = today(), accountId = selectedAccountId()) {
+  const list = budgetsInSelection(accountId);
+  const period = budgetPeriod(now);
+  const rows = list.map((b) => ({ ...b, spent: budgetSpent(b, period), left: 0 }));
+  for (const r of rows) r.left = Math.max(0, r.limit - r.spent);
+  return { list: rows, remaining: sum(rows.map((r) => r.left)), limit: sum(rows.map((r) => r.limit)), period };
+}
+
+/** Ausgaben eines Budgets in einem Zeitraum { from, to } */
+export function budgetSpent(b, period) {
+  return -sum(state.transactions.filter((t) => isIncluded(t) && t.category === b.category && t.amount < 0 && t.date >= period.from && t.date <= period.to
     && (b.accountId && state.accounts.some((a) => a.id === b.accountId) ? t.accountId === b.accountId : inSelection(t, null))).map((t) => t.amount));
 }
 
 export function computeForecast(to, now = today()) {
   const input = forecastInput(now);
   const budget = budgetInput(now);
-  const extra = budgetItems({ remaining: budget.remaining, limit: budget.limit, now, to });
+  const extra = budgetItems({ remaining: budget.remaining, limit: budget.limit, now, to, starts: salaryStarts() });
   return { ...forecast({ balance: input.balance, series: input.series, now, to, extra }), input, budget, now, to };
 }
 
