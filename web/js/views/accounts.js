@@ -21,12 +21,11 @@ import {
   newAccount, save, setCurrentBalance, setSetting, setting, state, update,
 } from '../store.js';
 import { back, confirmDestructive, link, openSheet, toast } from '../ui.js';
-import { daysInMonth, euro, fmtDate, fmtDateLong, monthKey, parts, sum, today } from '../util.js';
+import { daysBetween, euro, fmtDate, fmtDateLong, sum, today } from '../util.js';
 import { loadDemo, removeDemo } from '../demo.js';
-import { MonthPicker } from './dashboard.js';
 import { BankRows } from './bank.js';
 import { TransactionRow } from './transactions.js';
-import { budgetSpent, budgetsInSelection } from './forecast.js';
+import { budgetPeriod, budgetSpent, budgetsInSelection, salaryStarts, shiftPeriod } from './forecast.js';
 import { AccountSwitch, selectedAccountId } from './account-filter.js';
 import { BACKGROUNDS, COLOR_PRESETS, applyColors, readColors } from '../colors.js';
 
@@ -495,11 +494,14 @@ function CsvHelp({ close }) {
 // ---------- Budgets ----------
 
 export function Budgets() {
-  const [month, setMonth] = useState(monthKey(today()));
+  // Zeitraum: von Gehalt bis Gehalt (ohne bekanntes Gehalt: Kalendermonat)
+  const [period, setPeriod] = useState(() => budgetPeriod());
   const budgets = budgetsInSelection();
-  const spentOf = (b) => budgetSpent(b, month);
-  const { y, m, d } = parts(today());
-  const progress = month === monthKey(today()) ? d / daysInMonth(y, m) : month < monthKey(today()) ? 1 : 0;
+  const spentOf = (b) => budgetSpent(b, period);
+  const now = today();
+  const total = daysBetween(period.from, period.to) + 1;
+  const progress = now > period.to ? 1 : now < period.from ? 0 : (daysBetween(period.from, now) + 1) / total;
+  const isCurrent = now >= period.from && now <= period.to;
   const totalLimit = sum(budgets.map((b) => b.limit));
   const totalSpent = sum(budgets.map(spentOf));
   const accountName = (id) => state.accounts.find((a) => a.id === id)?.name;
@@ -520,13 +522,20 @@ export function Budgets() {
   return html`
     <${Page} title="Budgets" backTo="" actions=${html`<button class="icon-btn" aria-label="Budget anlegen" onClick=${() => openSheet(BudgetEditor, {})}>＋</button>`}>
       <${AccountSwitch} />
-      <${Section}><${MonthPicker} month=${month} onChange=${setMonth} /><//>
+      <${Section}>
+        <div class="row month-picker">
+          <button type="button" class="link" aria-label="Vorheriger Zeitraum" onClick=${() => setPeriod(shiftPeriod(period, -1))}>‹</button>
+          <strong>${fmtDate(period.from).slice(0, 6)} – ${fmtDate(period.to)}</strong>
+          <button type="button" class="link" aria-label="Nächster Zeitraum" onClick=${() => setPeriod(shiftPeriod(period, 1))}>›</button>
+        </div>
+        <div class="row small muted">${isCurrent ? `Noch ${daysBetween(now, period.to) + 1} Tage bis zum nächsten Gehalt` : salaryStarts().length ? 'Von Gehalt bis Gehalt' : 'Kalendermonat – noch kein Gehalt bekannt'}</div>
+      <//>
       ${!budgets.length ? html`
-        <${Empty} icon="🎯" title="Keine Budgets" text="Lege monatliche Limits für Kategorien fest, z. B. 400 € für Lebensmittel – gezählt wird jeweils vom 1. bis zum Monatsende.">
+        <${Empty} icon="🎯" title="Keine Budgets" text="Lege Limits für Kategorien fest, z. B. 400 € für Lebensmittel – gezählt wird jeweils von Gehalt bis Gehalt.">
           <button class="btn primary" onClick=${() => openSheet(BudgetEditor, {})}>Budget anlegen</button>
         <//>` : html`
         <${Section} header="Gesamt">${row('Alle Budgets', null, totalSpent, totalLimit)}<//>
-        <${Section} header="Kategorien" footer="Zeitraum ist immer der Kalendermonat. In der Vorschau zählt ein Budget als voll ausgeschöpft: Was noch übrig ist, wird bis Monatsende vom Kontostand abgezogen.">
+        <${Section} header="Kategorien" footer="Zeitraum ist immer von Gehalt bis Gehalt (ohne Gehalt in der App: Kalendermonat). In der Vorschau zählt ein Budget als voll ausgeschöpft: Was noch übrig ist, wird bis zum nächsten Gehalt vom Kontostand abgezogen.">
           ${budgets.map((b) => row(category(b.category).name, b, spentOf(b), b.limit, () => openSheet(BudgetEditor, { budget: b })))}
         <//>`}
     <//>`;
@@ -545,7 +554,8 @@ function BudgetEditor({ close, budget: initial }) {
     const other = existing(id);
     if (other && other !== initial) { setLimit(other.limit); setAccountId(other.accountId && accountById(other.accountId) ? other.accountId : ''); }
   };
-  const spent = cat ? budgetSpent({ category: cat, accountId: accountId || null }, monthKey(today())) : 0;
+  const period = budgetPeriod();
+  const spent = cat ? budgetSpent({ category: cat, accountId: accountId || null }, period) : 0;
   const saveIt = () => {
     if (initial && initial.category !== cat) deleteBudget(initial);
     save('budgets', { category: cat, limit: Math.abs(limit || 0), accountId: accountId || null });
@@ -555,11 +565,11 @@ function BudgetEditor({ close, budget: initial }) {
   const elsewhere = budget && budget !== initial;
   return html`
     <${Sheet} title=${budget ? 'Budget bearbeiten' : 'Neues Budget'} close=${() => close()} onSave=${saveIt} saveDisabled=${!cat || !limit}>
-      <${Section} footer=${cat ? `${elsewhere ? `Für ${category(cat).name} gibt es schon ein Budget${budget.accountId && accountById(budget.accountId) ? ` (${accountById(budget.accountId).name})` : ''} – es wird hier geändert. ` : ''}Diesen Monat (ab dem 1.) bisher ausgegeben: ${euro(spent)}` : null}>
+      <${Section} footer=${cat ? `${elsewhere ? `Für ${category(cat).name} gibt es schon ein Budget${budget.accountId && accountById(budget.accountId) ? ` (${accountById(budget.accountId).name})` : ''} – es wird hier geändert. ` : ''}Seit dem ${fmtDate(period.from)} bisher ausgegeben: ${euro(spent)}` : null}>
         <${Select} label="Kategorie" value=${cat} onChange=${setCat} options=${options.map((c) => ({ value: c.id, label: `${c.icon} ${c.name}${existing(c.id) && existing(c.id) !== initial ? ' · Budget vorhanden' : ''}` }))} />
         ${state.accounts.length > 1 && html`<${Select} label="Konto" value=${accountId} onChange=${setAccountId}
           options=${[{ value: '', label: 'Alle Konten' }, ...state.accounts.map((a) => ({ value: a.id, label: a.name }))]} />`}
-        <${AmountInput} label="Limit pro Monat" value=${limit} onChange=${setLimit} />
+        <${AmountInput} label="Limit von Gehalt bis Gehalt" value=${limit} onChange=${setLimit} />
       <//>
       ${budget && html`<${Section}><${Row} onClick=${remove} chevron=${false}><span class="grow danger">Budget löschen</span><//><//>`}
     <//>`;

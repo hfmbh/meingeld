@@ -91,7 +91,7 @@ function App() {
       <div class="screen">${route(r)}</div>
       <nav class="tabbar" aria-label="Hauptnavigation">
         ${TABS.map((t) => html`
-          <a href=${`#/${t.route}`} class=${t.match.includes(r.name) ? 'active' : ''} aria-current=${t.match.includes(r.name) ? 'page' : undefined}>
+          <a href=${`#/${t.route}`} onClick=${(e) => reselect(e, t.route)} class=${t.match.includes(r.name) ? 'active' : ''} aria-current=${t.match.includes(r.name) ? 'page' : undefined}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d=${t.icon} /></svg>
             <span>${t.label}</span>
           </a>`)}
@@ -101,6 +101,14 @@ function App() {
         : html`<div class="sheet" key=${s.id}><${s.component} ...${s.props} /></div>`))}
       <${Toasts} />
     </div>`;
+}
+
+// Reiter erneut antippen (Seite schon offen): zurück an den Anfang bzw. zu „Heute“
+function reselect(e, route) {
+  if (location.hash !== `#/${route}`) return;
+  e.preventDefault();
+  const ev = new CustomEvent('tab-reselect', { detail: route, cancelable: true });
+  if (window.dispatchEvent(ev)) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 // Rückkehr von der Bank: auf der Konten-Seite weitermachen

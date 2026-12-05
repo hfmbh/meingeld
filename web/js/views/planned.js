@@ -16,7 +16,8 @@ import {
 import { chooseAction, link, toast } from '../ui.js';
 import { bankLinkedAccountIds } from '../bank.js';
 import { addDays, addMonths, daysBetween, euro, fmtDate, fmtMonth, monthKey, startOfMonth, sum, today } from '../util.js';
-import { budgetInput } from './forecast.js';
+import { budgetInput, salaryStarts } from './forecast.js';
+import { budgetItems } from '../logic/forecast.js';
 import { coverAccounts, coverPlanItems, isCoverFlow, toggleCover } from './cover.js';
 import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 
@@ -227,11 +228,9 @@ export function PaymentPlan() {
   let expected = null;
   let budgetCut = 0;
   if (month >= current) {
-    // Budgets gelten als voll ausgeschöpft: Rest dieses Monats, danach je Monat das volle Limit
+    // Budgets gelten als voll ausgeschöpft: Rest des laufenden Zeitraums (Gehalt bis Gehalt), danach je Zeitraum das volle Limit
     const b = budgetInput(today(), accountId);
-    const idx = (k) => Number(k.slice(0, 4)) * 12 + Number(k.slice(5, 7));
-    const later = idx(month) - idx(current);
-    budgetCut = b.remaining + b.limit * later;
+    budgetCut = -sum(budgetItems({ remaining: b.remaining, limit: b.limit, now: today(), to: monthEnd(month), starts: salaryStarts() }).map((o) => o.amount));
     expected = nowBalance - budgetCut;
     for (let m = current; m <= month; m = monthKey(addMonths(`${m}-01`, 1))) {
       const list = m === month ? items : monthPlan(m, accountId);

@@ -80,20 +80,29 @@ let lastList = null;
 
 export function TransactionsList({ params }) {
   const pkey = JSON.stringify(params || {});
-  const saved = lastList && lastList.pkey === pkey ? lastList : null;
+  // Zurück aus einem Umsatz (oder Beleg/Vertrag von dort): Liste wie verlassen; sonst frisch bei „Heute“
+  const saved = lastList && lastList.pkey === pkey && lastList.detail && Date.now() - lastList.at < 60 * 60 * 1000 ? lastList : null;
   const [search, setSearch] = useState(saved?.search || '');
   const [cat, setCat] = useState(saved ? saved.cat : params.kategorie || null);
   const [month, setMonth] = useState(saved ? saved.month : params.monat || null);
   const [oldestFirst, setOldestFirst] = useState(saved?.oldestFirst || false);
   const [top, setTop] = useState(null); // Tag oben im Bild (für die Kontostand-Leiste)
   const [searchOpen, setSearchOpen] = useState(saved ? saved.searchOpen : !!params.kategorie);
-  const restoring = useRef(saved && (saved.search || saved.cat !== (params.kategorie || null) || saved.month !== (params.monat || null)) ? saved.scrollY : null);
+  const restoring = useRef(saved ? saved.scrollY : null);
   const stateRef = useRef({});
   stateRef.current = { pkey, search, cat, month, oldestFirst, searchOpen };
+  // Scrollposition beim Antippen merken: beim Seitenwechsel springt die App sonst vorher schon nach oben
+  const leaveY = useRef(0);
+  useEffect(() => {
+    const remember = () => { leaveY.current = window.scrollY; };
+    document.addEventListener('click', remember, true);
+    return () => document.removeEventListener('click', remember, true);
+  }, []);
   useEffect(() => () => {
     const st = stateRef.current;
     const filtered = st.search || st.cat !== (params.kategorie || null) || st.month !== (params.monat || null);
-    lastList = st.searchOpen || filtered ? { ...st, scrollY: window.scrollY } : null;
+    const detail = /^#\/(umsatz|beleg|vertrag)\//.test(location.hash);
+    lastList = { ...st, searchOpen: st.searchOpen || filtered, scrollY: leaveY.current, at: Date.now(), detail };
   }, []);
   useEffect(() => {
     if (restoring.current === null) return;
@@ -126,9 +135,10 @@ export function TransactionsList({ params }) {
       .filter((i) => i.kind !== 'recurring' || i.amount > 0)
     : [];
 
-  // Budgets: der Rest des Monats steht unter „Morgen“ und zählt zum Kontostand der Zukunft
+  // Budgets: der Rest bis zum nächsten Gehalt steht unter „Morgen“ und zählt zum Kontostand der Zukunft
   const budgetDay = addDays(now, 1);
-  const budgets = showPlanned && budgetDay.slice(0, 7) === now.slice(0, 7) ? budgetInput(now, accountId).list : [];
+  const budgetNow = showPlanned ? budgetInput(now, accountId) : null;
+  const budgets = budgetNow && budgetDay <= budgetNow.period.to ? budgetNow.list : [];
 
   // Kontostand am Ende jedes Tages (aus allen Umsätzen, auch wenn gefiltert wird); Zukunft mit den geplanten Zahlungen
   const current = round2(sum(selectedAccounts(accountId).filter(Boolean).map(balance)));
@@ -181,13 +191,28 @@ export function TransactionsList({ params }) {
     return () => window.removeEventListener('scroll', onScroll);
   }, [groups.length, oldestFirst]);
   // Beim Öffnen bei „Heute“ beginnen – geplante Zahlungen stehen darüber (nach oben scrollen)
+  const scrollToToday = (behavior = 'auto') => {
+    const el = [...(listRef.current?.querySelectorAll('[data-day]') || [])].find((x) => x.dataset.day <= now);
+    const nav = document.querySelector('.nav');
+    window.scrollTo({ top: el ? el.getBoundingClientRect().top + window.scrollY - (nav?.getBoundingClientRect().height || 0) : 0, behavior });
+  };
   useEffect(() => {
     if (restoring.current !== null) { restoring.current = null; return; }
     if (oldestFirst || (!planned.length && !budgets.length)) return;
-    const el = [...(listRef.current?.querySelectorAll('[data-day]') || [])].find((x) => x.dataset.day <= now);
-    const nav = document.querySelector('.nav');
-    if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - (nav?.getBoundingClientRect().height || 0));
+    scrollToToday();
   }, [oldestFirst]);
+  // Reiter „Umsätze“ erneut antippen: zurück zu „Heute“
+  const reselectRef = useRef(null);
+  reselectRef.current = (e) => {
+    if (e.detail !== 'umsaetze' || oldestFirst) return;
+    e.preventDefault();
+    scrollToToday('smooth');
+  };
+  useEffect(() => {
+    const on = (e) => reselectRef.current(e);
+    window.addEventListener('tab-reselect', on);
+    return () => window.removeEventListener('tab-reselect', on);
+  }, []);
   const shownDay = top || (groups[0]?.day && !oldestFirst && groups[0].day > now ? groups[0].day : now);
   const shownBalance = balanceAt(shownDay);
 

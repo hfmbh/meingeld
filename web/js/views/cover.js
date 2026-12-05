@@ -9,7 +9,7 @@ import { dueDates } from '../logic/plan.js';
 import { budgetItems, occurrences } from '../logic/forecast.js';
 import { accountById, balance, contractAccountId, contractActive, markPaidRecurring, paymentBase, deleteTransaction, setSetting, setting, state } from '../store.js';
 import { addDays, addMonths, daysBetween, euro, fmtDate, monthKey, startOfMonth, sum, today } from '../util.js';
-import { budgetInput, forecastInput } from './forecast.js';
+import { budgetInput, forecastInput, salaryStarts } from './forecast.js';
 import { monthPlan } from './planned.js';
 
 export const coverSettings = () => {
@@ -100,7 +100,7 @@ export function coverTransfers(now = today()) {
     .filter((i) => i.status === 'overdue' && i.amount < 0 && i.date >= lastImport && i.date < now)
     .map((i) => ({ date: now, amount: i.amount, name: `${i.name} (fällig ${fmtDate(i.date).slice(0, 6)}, noch nicht gebucht)`, pending: true }));
   const payments = [...pending, ...occurrences(series, now, last)];
-  const budgetFlows = budgetItems({ remaining: budget.remaining, limit: budget.limit, now, to: last });
+  const budgetFlows = budgetItems({ remaining: budget.remaining, limit: budget.limit, now, to: last, starts: salaryStarts() });
   const flows = [...payments, ...budgetFlows];
   const plan = coverPlan({ balance: balance(target), flows, now, paydays, buffer: Number(s.buffer) || 0, roundTo: Number(s.roundTo) || 1 });
   const value = plan.map((r, i) => {
