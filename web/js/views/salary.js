@@ -455,16 +455,18 @@ async function importProfileFile(file) {
     if (!p || typeof p !== 'object' || !Array.isArray(p.fixed)) throw new Error('kein Gehaltsprofil');
     setSetting('salaryProfile', normalizeProfile(p));
     toast('Gehaltsprofil geladen');
+    return true;
   } catch (e) {
     toast(`Datei konnte nicht gelesen werden (${e.message})`);
+    return false;
   }
 }
 
-function ImportButton({ label = 'Gehaltsprofil laden (.json)' }) {
+function ImportButton({ label = 'Gehaltsprofil laden (.json)', onLoaded }) {
   return html`
     <label class="row link-text" style="cursor:pointer">
       <span class="grow">${label}</span>
-      <input type="file" accept=".json,application/json" hidden onChange=${(e) => { const f = e.target.files?.[0]; if (f) importProfileFile(f); e.target.value = ''; }} />
+      <input type="file" hidden onChange=${async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f && (await importProfileFile(f))) onLoaded?.(); }} />
     </label>`;
 }
 
@@ -600,7 +602,7 @@ function SalaryProfileEditor({ close, profile }) {
 
       <${Section} footer="Sicherung des Profils als Datei, z. B. für ein zweites Gerät.">
         <${Row} onClick=${exportProfile} chevron=${false}><span class="grow link-text">Profil als Datei sichern</span><//>
-        <${ImportButton} label="Profil aus Datei laden" />
+        <${ImportButton} label="Profil aus Datei laden (ersetzt das ganze Profil)" onLoaded=${() => close(true)} />
       <//>
     <//>`;
 }
