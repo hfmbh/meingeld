@@ -145,7 +145,7 @@ export const GROUPS = [
   { id: 'maFeiertag', label: 'Mehrarbeit Feiertag', codes: ['2115'], app: ['maFeiertag', 'maFeiertagHoch'] },
   { id: 'bereitMoSa', label: 'Bereitschaft Mo–Sa', codes: ['2060'], app: ['bereitMoSa'] },
   { id: 'bereitSa22', label: 'Bereitschaft Sa ab 22 Uhr', codes: ['2061'], app: ['bereitSa22'] },
-  { id: 'bereitSo', label: 'Bereitschaft So/Feiertag', codes: ['2062'], app: ['bereitSo'] },
+  { id: 'bereitSo', label: 'Bereitschaft So/Feiertag', codes: ['2062'], app: ['bereitSo', 'bereitFeiertag', 'bereitFeiertagHoch'] },
   { id: 'wegepauschale', label: 'Wegepauschale Bereitschaft', codes: ['691F'], app: ['wegepauschale'], countOnly: true },
   { id: 'zulageUrlaub', label: 'Zulage Urlaub (§ 20)', codes: ['5D06', '5D0Z'], hoursCodes: ['5D0Z'], app: ['zulageUrlaub'] },
   { id: 'zulageKrank', label: 'Zulage Krankheit (§ 20)', codes: ['5D36', '5D3Z', '5D46', '5D4Z'], hoursCodes: ['5D3Z', '5D4Z'], app: ['zulageKrank'] },

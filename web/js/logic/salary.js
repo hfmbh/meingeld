@@ -391,7 +391,7 @@ export function standbyLines(day, profile) {
   // alte Einträge: nur Stunden
   if (typeof bs === 'number') {
     const sunday = day.holiday || day.weekday === 0;
-    const rate = sunday ? b.so : b.moSa;
+    const rate = premiumDay(day.date) ? b.feiertagHoch || b.feiertag || b.so : day.holiday ? b.feiertag || b.so : sunday ? b.so : b.moSa;
     if (bs > 0 && rate > 0) lines.push({ key: sunday ? 'bereitSo' : 'bereitMoSa', name: sunday ? 'Bereitschaft So/Feiertag' : 'Bereitschaft Mo–Sa', hours: bs, rate, amount: round2(bs * rate), stfrei: 0, svfrei: 0 });
     return lines;
   }
@@ -401,7 +401,7 @@ export function standbyLines(day, profile) {
   const next = day.next || plannedDay(addDays(day.date, 1), profile);
   for (const [a, z] of busyOf(next, profile).busy) busy.push([a + 1440, z + 1440]);
   const [s0, e0] = range(bs.from || STANDBY_FROM, bs.to || STANDBY_TO);
-  const counts = { moSa: 0, sa22: 0, so: 0 };
+  const counts = { moSa: 0, sa22: 0, so: 0, feiertag: 0, hoch: 0 };
   const holCache = {};
   const classOf = (t) => {
     const iso = addDays(day.date, Math.floor(t / 1440));
@@ -409,9 +409,12 @@ export function standbyLines(day, profile) {
     const hol = (holCache[y] ||= holidays(y, profile.state || 'NW'));
     const mod = t % 1440;
     const wd = weekday(iso);
-    if ((hol[iso] || wd === 0) && mod >= 360) return 'so';
+    // hoher Feiertag: Neujahr, Ostersonntag, 1. Mai, Pfingstsonntag, 25.12.
+    const holKind = premiumDay(iso) ? 'hoch' : hol[iso] ? 'feiertag' : null;
+    if (holKind && mod >= 360) return holKind;
+    if (wd === 0 && mod >= 360) return 'so';
     if (wd === 0 || (wd === 6 && mod >= 1320)) return 'sa22';
-    if (hol[iso]) return 'so';
+    if (holKind) return holKind;
     return 'moSa';
   };
   for (let t = s0; t < e0; t++) {
@@ -426,7 +429,9 @@ export function standbyLines(day, profile) {
   };
   add('bereitMoSa', 'Bereitschaft Mo–Sa', counts.moSa, b.moSa);
   add('bereitSa22', 'Bereitschaft Sa ab 22 Uhr', counts.sa22, b.saAb22 || b.moSa);
-  add('bereitSo', 'Bereitschaft So/Feiertag', counts.so, b.so);
+  add('bereitSo', 'Bereitschaft Sonntag', counts.so, b.so);
+  add('bereitFeiertag', 'Bereitschaft Feiertag', counts.feiertag, b.feiertag || b.so);
+  add('bereitFeiertagHoch', 'Bereitschaft hoher Feiertag', counts.hoch, b.feiertagHoch || b.feiertag || b.so);
   return lines;
 }
 
@@ -598,7 +603,7 @@ export const DEFAULT_PROFILE = {
   abwesenheitProStd: 0,
   urlaubProStd: 0,
   krankProStd: 0,
-  bereitschaft: { moSa: 0, saAb22: 0, so: 0, wegepauschaleWoche: 0 },
+  bereitschaft: { moSa: 0, saAb22: 0, so: 0, feiertag: 0, feiertagHoch: 0, wegepauschaleWoche: 0 },
   bereitschaftPlan: { start: null, everyWeeks: 8, freiMehrarbeit: true }, // wiederkehrende Bereitschaftswoche
   extras: [],
   oneTime: [],

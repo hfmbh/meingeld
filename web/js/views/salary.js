@@ -178,7 +178,7 @@ function DaySheet({ close, day, profile }) {
           <${Row} onClick=${() => set({ overtime: [...e.overtime, { from: '18:00', to: '22:00', pauseMin: 0 }] })} chevron=${false}><span class="grow link-text">＋ Zeitraum hinzufügen</span><//>
         <//>
         <${Section} header="Rufbereitschaft"
-          footer=${`Standard: 06:00 bis 06:00 am Folgetag. Vergütet wird nur die Zeit, in der nicht gearbeitet wird (auch die Frühschicht am nächsten Morgen zählt als Arbeit): Mo–Sa ${euro(profile.bereitschaft.moSa)}, Sa ab 22 Uhr ${euro(profile.bereitschaft.saAb22 || profile.bereitschaft.moSa)}, So/Feiertag ${euro(profile.bereitschaft.so)} je Std.`}>
+          footer=${`Standard: 06:00 bis 06:00 am Folgetag. Vergütet wird nur die Zeit, in der nicht gearbeitet wird (auch die Frühschicht am nächsten Morgen zählt als Arbeit): Mo–Sa ${euro(profile.bereitschaft.moSa)}, Sa ab 22 Uhr ${euro(profile.bereitschaft.saAb22 || profile.bereitschaft.moSa)}, So ${euro(profile.bereitschaft.so)}, Feiertag ${euro(profile.bereitschaft.feiertag || profile.bereitschaft.so)}, hoher Feiertag ${euro(profile.bereitschaft.feiertagHoch || profile.bereitschaft.feiertag || profile.bereitschaft.so)} je Std.`}>
           <${Toggle} label="Rufbereitschaft" checked=${!!e.bereitschaft} onChange=${(v) => set({ bereitschaft: v ? { from: STANDBY_FROM, to: STANDBY_TO } : null })} />
           ${e.bereitschaft && html`
             ${timeRow('Von', e.bereitschaft.from, (v) => set({ bereitschaft: { ...e.bereitschaft, from: v } }))}
@@ -564,7 +564,9 @@ function SalaryProfileEditor({ close, profile }) {
         <${AmountInput} label="Mehrarbeit nachts %" value=${p.mehrarbeitNachtPct} onChange=${(v) => set({ mehrarbeitNachtPct: num(v) })} />
         <${AmountInput} label="Bereitschaft Mo–Sa €/Std." value=${p.bereitschaft.moSa} onChange=${(v) => sub('bereitschaft', { moSa: num(v) })} />
         <${AmountInput} label="Bereitschaft Sa ab 22 Uhr €/Std." value=${p.bereitschaft.saAb22} onChange=${(v) => sub('bereitschaft', { saAb22: num(v) })} />
-        <${AmountInput} label="Bereitschaft So/Feiertag €/Std." value=${p.bereitschaft.so} onChange=${(v) => sub('bereitschaft', { so: num(v) })} />
+        <${AmountInput} label="Bereitschaft Sonntag €/Std." value=${p.bereitschaft.so} onChange=${(v) => sub('bereitschaft', { so: num(v) })} />
+        <${AmountInput} label="Bereitschaft Feiertag €/Std." value=${p.bereitschaft.feiertag} onChange=${(v) => sub('bereitschaft', { feiertag: num(v) })} />
+        <${AmountInput} label="Bereitschaft hoher Feiertag €/Std." value=${p.bereitschaft.feiertagHoch} onChange=${(v) => sub('bereitschaft', { feiertagHoch: num(v) })} />
         <${AmountInput} label="Wegepauschale je Bereitschaftswoche" value=${p.bereitschaft.wegepauschaleWoche} onChange=${(v) => sub('bereitschaft', { wegepauschaleWoche: num(v) })} />
         <${AmountInput} label="Zulage Urlaub €/Std." value=${p.urlaubProStd} onChange=${(v) => set({ urlaubProStd: num(v) })} />
         <${AmountInput} label="Zulage Krankheit €/Std." value=${p.krankProStd} onChange=${(v) => set({ krankProStd: num(v) })} />

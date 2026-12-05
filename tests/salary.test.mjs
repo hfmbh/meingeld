@@ -274,3 +274,18 @@ test('Bereitschaftswoche alle 8 Wochen, freie Tage als Mehrarbeit (erfundene Wer
   const r = calcMonth('2026-12', p);
   assert.ok(r.lines.some((l) => l.key === 'wegepauschale'));
 });
+
+test('Bereitschaft an Feiertag und hohem Feiertag mit eigenem Satz (erfundene Werte)', async () => {
+  const { standbyLines } = await import('../web/js/logic/salary.js');
+  const p = normalizeProfile({ ...profile, bereitschaft: { moSa: 1, saAb22: 2, so: 3, feiertag: 4, feiertagHoch: 5 } });
+  const free = (date, weekday, holiday) => ({ date, weekday, holiday, kind: 'frei', bereitschaft: { from: '06:00', to: '06:00' }, next: { date: '', kind: 'frei' } });
+  // Neujahr 2027 (Freitag): hoher Feiertag 06–24 Uhr, danach Samstag 0–6 Uhr = Mo–Sa
+  const ny = standbyLines(free('2027-01-01', 5, 'Neujahr'), p);
+  assert.deepEqual(ny.map((l) => [l.key, l.hours]), [['bereitMoSa', 6], ['bereitFeiertagHoch', 18]]);
+  // Christi Himmelfahrt 2027 (Donnerstag 06.05.): normaler Feiertag
+  const ch = standbyLines(free('2027-05-06', 4, 'Christi Himmelfahrt'), p);
+  assert.deepEqual(ch.map((l) => [l.key, l.rate]), [['bereitMoSa', 1], ['bereitFeiertag', 4]]);
+  // Ohne eigene Feiertagssätze gilt der Sonntagssatz
+  const old = standbyLines(free('2027-05-06', 4, 'Christi Himmelfahrt'), normalizeProfile({ ...profile, bereitschaft: { moSa: 1, so: 3 } }));
+  assert.equal(old.find((l) => l.key === 'bereitFeiertag').rate, 3);
+});
