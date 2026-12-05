@@ -21,6 +21,7 @@ test('Kfz-Kosten erkennen und einordnen', () => {
   assert.equal(isVehicleCost({ counterparty: 'Bundeskasse', purpose: 'Kfz-Steuer XY-AB 123' }), true);
   assert.equal(isVehicleCost({ counterparty: 'Supermarkt', purpose: 'Einkauf' }), false);
   assert.equal(costType({ counterparty: 'Hauptzollamt Musterstadt', purpose: 'Kraftfahrzeugsteuer' }), 'steuer');
+  assert.equal(costType({ counterparty: 'Bundeskasse Musterstadt', purpose: 'XY-AB 123' }), 'steuer');
   assert.equal(costType({ counterparty: 'Muster Versicherung AG', purpose: 'Kfz XY-AB 123' }), 'versicherung');
   assert.equal(costType({ counterparty: 'Prüfstelle', purpose: 'TÜV HU XY-AB 123' }), 'werkstatt');
 });
