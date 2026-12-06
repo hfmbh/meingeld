@@ -605,6 +605,7 @@ export const DEFAULT_PROFILE = {
   krankProStd: 0,
   bereitschaft: { moSa: 0, saAb22: 0, so: 0, feiertag: 0, feiertagHoch: 0, wegepauschaleWoche: 0 },
   bereitschaftPlan: { start: null, everyWeeks: 8, freiMehrarbeit: true }, // wiederkehrende Bereitschaftswoche
+  urlaub: { anspruch: 0, startJahr: null, uebertrag: 0 }, // Urlaubskonto: Tage pro Jahr, ab welchem Jahr, Resturlaub aus dem Vorjahr
   extras: [],
   oneTime: [],
   sonstigeBisher: 0,
@@ -625,6 +626,7 @@ export function normalizeProfile(p) {
     sv: { ...d.sv, ...p?.sv },
     bereitschaft: { ...d.bereitschaft, ...p?.bereitschaft },
     bereitschaftPlan: { ...d.bereitschaftPlan, ...p?.bereitschaftPlan },
+    urlaub: { ...d.urlaub, ...p?.urlaub },
   };
 }
 

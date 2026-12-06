@@ -10,6 +10,7 @@ import { DAY_KINDS, STANDBY_FROM, STANDBY_TO, TAF_PRO_JAHR, DEFAULT_PROFILE, cal
 import { contractById, saveContract, setSetting, setting, state } from '../store.js';
 import { chooseAction, link, openSheet, toast } from '../ui.js';
 import { addDays, addMonths, euro, fmtDate, fmtMonth, monthKey, round2, sum, today } from '../util.js';
+import { buildIcs, vacationYear, workEvents } from '../logic/workplan.js';
 
 export const SALARY_CONTRACT_ID = 'gehaltsrechner';
 const WEEKDAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
@@ -343,6 +344,11 @@ export function Salary() {
           <${Row} onClick=${() => setMonthOverrides(key, { days: {} })} chevron=${false}><span class="grow link-text">Änderungen in diesem Monat zurücksetzen</span><//>`}
       <//>
 
+      <${VacationSection} profile=${profile} year=${Number(key.slice(0, 4))} />
+      <${Section}>
+        <${Row} onClick=${() => openSheet(CalendarExport, { profile })}><span class="row-icon">📅</span><span class="grow">Dienstplan in den iPhone-Kalender<br /><span class="muted small">Schichten, Bereitschaft, Urlaub und Gehaltstage</span></span><//>
+      <//>
+
       <${Section} header="Bezüge">
         ${r.lines.filter((l) => l.editable === undefined).map((l) => html`
           <div class="row"><span class="grow">${l.name}${l.hours ? html`<br /><span class="muted small">${hoursText(l)}${l.stfrei ? ` · ${euro(l.stfrei)} steuerfrei` : ''}</span>` : ''}</span><span class="num">${euro(l.amount)}</span></div>`)}
@@ -382,6 +388,70 @@ export function Salary() {
           <${Labeled} label="Steuerklasse / Kinderfreibeträge" value=${`${profile.steuer.stkl} / ${String(profile.steuer.zkf).replace('.', ',')}`} />
           <${Labeled} label="Schicht" value=${`${profile.rhythm.shift.start}–${profile.rhythm.shift.end}, ${profile.rhythm.shift.pauseMin} Min. Pause`} />
           <${Labeled} label="Rhythmus" value=${`${profile.rhythm.work} Tage Schicht, ${profile.rhythm.off} frei, ab ${fmtDate(profile.rhythm.start)}`} />`}
+      <//>
+    <//>`;
+}
+
+/** Eingabe einer Anzahl Tage (ganze oder halbe) */
+function DayCount({ label, value, onChange }) {
+  return html`
+    <label class="row field"><span class="label">${label}</span>
+      <input inputmode="decimal" class="num" value=${value ? String(value).replace('.', ',') : ''} placeholder="0" aria-label=${label}
+        onInput=${(e) => { const n = Number(e.target.value.replace(',', '.')); if (Number.isFinite(n) && n >= 0) onChange(n); }} /></label>`;
+}
+
+const fmtDays = (n) => `${String(n).replace('.', ',')} ${n === 1 ? 'Tag' : 'Tage'}`;
+
+/** Urlaubskonto eines Jahres */
+function VacationSection({ profile, year }) {
+  const v = vacationYear(profile, monthsSetting(), year);
+  if (!v.anspruch && !v.days.length) {
+    return html`<${Section} header="Urlaub"><${Row} onClick=${() => openSheet(SalaryProfileEditor, { profile })}><span class="row-icon">🏖️</span><span class="grow">Urlaubsanspruch eintragen<br /><span class="muted small">Dann zeigt die App genommenen, geplanten und restlichen Urlaub.</span></span><//><//>`;
+  }
+  return html`
+    <${Section} header=${`Urlaub ${year}`} footer="Gezählt werden die Tage, die im Schichtplan als Urlaub (U) eingetragen sind.">
+      <${Labeled} label="Anspruch" value=${fmtDays(v.anspruch)} />
+      ${v.uebertrag > 0 && html`<${Labeled} label=${`Rest aus ${year - 1}`} value=${fmtDays(v.uebertrag)} />`}
+      <${Labeled} label="Genommen" value=${fmtDays(v.genommen)} />
+      ${v.geplant > 0 && html`<${Labeled} label="Geplant" value=${fmtDays(v.geplant)} />`}
+      <div class="row"><b class="grow">Resturlaub</b><b class=${`num ${v.rest < 0 ? 'negative' : 'positive'}`}>${fmtDays(v.rest)}</b></div>
+    <//>`;
+}
+
+// ---------- Dienstplan als Kalenderdatei ----------
+
+function CalendarExport({ close, profile }) {
+  const [what, setWhat] = useState(() => setting('calendarExport', { schicht: true, urlaub: true, bereitschaft: true, mehrarbeit: true, gehalt: true, months: 12 }));
+  const set = (patch) => { const next = { ...what, ...patch }; setWhat(next); setSetting('calendarExport', next); };
+  const from = today();
+  const to = addDays(addMonths(from, what.months || 12), -1);
+  const events = workEvents(profile, monthsSetting(), from, to, what);
+  const file = () => new File([buildIcs(events, { name: 'Dienstplan' })], 'Dienstplan.ics', { type: 'text/calendar' });
+  const open = () => {
+    const url = URL.createObjectURL(file());
+    const a = document.createElement('a');
+    a.href = url; a.download = 'Dienstplan.ics';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  const share = async () => {
+    const f = file();
+    if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: 'Dienstplan' }); } catch { /* abgebrochen */ } } else open();
+  };
+  return html`
+    <${Sheet} title="Dienstplan in den Kalender" close=${() => close()} cancelLabel="Fertig">
+      <${Section} header="Was soll in den Kalender?">
+        <${Toggle} label="Schichten (mit Uhrzeit)" checked=${what.schicht} onChange=${(v) => set({ schicht: v })} />
+        <${Toggle} label="Mehrarbeit" checked=${what.mehrarbeit} onChange=${(v) => set({ mehrarbeit: v })} />
+        <${Toggle} label="Bereitschaft" checked=${what.bereitschaft} onChange=${(v) => set({ bereitschaft: v })} />
+        <${Toggle} label="Urlaub und MAK-Tage" checked=${what.urlaub} onChange=${(v) => set({ urlaub: v })} />
+        <${Toggle} label="Gehaltstage" checked=${what.gehalt} onChange=${(v) => set({ gehalt: v })} />
+        <${Select} label="Zeitraum" value=${String(what.months || 12)} onChange=${(v) => set({ months: Number(v) })}
+          options=${[3, 6, 12].map((n) => ({ value: String(n), label: `nächste ${n} Monate` }))} />
+      <//>
+      <${Section} footer=${`${events.length} Termine ab heute. Tipp: Lege im iPhone-Kalender einen eigenen Kalender „Dienstplan“ an und wähle ihn beim Hinzufügen. Für ein Update den Kalender „Dienstplan“ löschen bzw. leeren und die Datei neu hinzufügen – sonst stehen Termine doppelt drin.`}>
+        <${Row} onClick=${open} chevron=${false}><span class="row-icon">📅</span><span class="grow link-text strong">Im Kalender öffnen</span><//>
+        <${Row} onClick=${share} chevron=${false}><span class="row-icon">📤</span><span class="grow link-text">Teilen oder in Dateien sichern</span><//>
       <//>
     <//>`;
 }
@@ -586,6 +656,12 @@ function SalaryProfileEditor({ close, profile }) {
         <${Select} label="Wiederholung" value=${String(p.bereitschaftPlan.everyWeeks)} onChange=${(v) => sub('bereitschaftPlan', { everyWeeks: Number(v) })}
           options=${[2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => ({ value: String(n), label: `alle ${n} Wochen` }))} />
         <${Toggle} label="An freien Tagen Mehrarbeit eintragen" checked=${p.bereitschaftPlan.freiMehrarbeit} onChange=${(v) => sub('bereitschaftPlan', { freiMehrarbeit: v })} />
+      <//>
+      <${Section} header="Urlaubskonto" footer=${`Urlaubstage pro Jahr (bei Schichtarbeit in Schichten) und der Resturlaub, der aus dem Vorjahr mitgenommen wurde. Ab dann rechnet die App den Rest automatisch ins nächste Jahr weiter.`}>
+        <${DayCount} label="Urlaubstage pro Jahr" value=${p.urlaub.anspruch} onChange=${(v) => sub('urlaub', { anspruch: v, startJahr: p.urlaub.startJahr || Number(today().slice(0, 4)) })} />
+        <${Select} label="Gilt ab Jahr" value=${String(p.urlaub.startJahr || today().slice(0, 4))} onChange=${(v) => sub('urlaub', { startJahr: Number(v) })}
+          options=${[-1, 0, 1].map((i) => String(Number(today().slice(0, 4)) + i)).map((y) => ({ value: y, label: y }))} />
+        <${DayCount} label="Resturlaub aus dem Vorjahr" value=${p.urlaub.uebertrag} onChange=${(v) => sub('urlaub', { uebertrag: v, startJahr: p.urlaub.startJahr || Number(today().slice(0, 4)) })} />
       <//>
       <${Section} header="Mehrarbeit, Bereitschaft, Urlaub & Krankheit">
         <${AmountInput} label="Mehrarbeit erste Stunden %" value=${p.mehrarbeitPct} onChange=${(v) => set({ mehrarbeitPct: num(v) })} />

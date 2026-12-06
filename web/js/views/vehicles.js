@@ -2,12 +2,12 @@
 // Ein Fahrzeug ist ein Kennzeichen; Namen vergibt man selbst (Einstellung "vehicles").
 
 import { html, useState } from '../lib.js';
-import { Empty, Labeled, Page, Row, Section, Sheet, TextInput } from '../components.js';
-import { COST_TYPES, costType, findPlate, isVehicleCost, plateKey } from '../logic/vehicles.js';
+import { DateInput, Empty, Labeled, Page, Row, Section, Select, Sheet, TextInput } from '../components.js';
+import { COST_TYPES, DEADLINE_TYPES, costType, deadlineStatus, deadlineType, findPlate, isVehicleCost, nextDeadline, plateKey } from '../logic/vehicles.js';
 import { interval } from '../logic/categories.js';
 import { contractActive, contractById, save, setSetting, setting, state, update } from '../store.js';
 import { chooseAction, link, openSheet, toast } from '../ui.js';
-import { addMonths, daysBetween, euro, fmtDate, round2, sum, today } from '../util.js';
+import { addMonths, daysBetween, euro, fmtDate, fmtRelative, round2, sum, today } from '../util.js';
 import { TransactionRow } from './transactions.js';
 
 const VEHICLE_CATS = new Set(['mobilitaet', 'versicherungen', 'steuern']);
@@ -23,6 +23,72 @@ export function plateOf(t) {
 
 const named = () => setting('vehicles', []);
 const nameOf = (key) => named().find((v) => v.key === key)?.name || null;
+
+// ---------- Fristen ----------
+
+const deadlinesOf = (key) => named().find((v) => v.key === key)?.deadlines || [];
+function setDeadlines(v, list) {
+  const entry = named().find((x) => x.key === v.key) || { key: v.key, plate: v.plate, name: v.name || null };
+  setSetting('vehicles', [...named().filter((x) => x.key !== v.key), { ...entry, deadlines: list }]);
+}
+
+/** Fällige und überfällige Fristen aller Autos (für die Übersicht) */
+export function dueDeadlines(now = today()) {
+  return vehicles().flatMap((v) => deadlinesOf(v.key).map((d) => ({ vehicle: v, deadline: d, status: deadlineStatus(d, now) })))
+    .filter((x) => x.status !== 'ok')
+    .sort((a, b) => (a.deadline.date < b.deadline.date ? -1 : 1));
+}
+
+export const deadlineTitle = (v, d) => `${deadlineType(d.type).icon} ${d.type === 'sonstiges' && d.note ? d.note : deadlineType(d.type).name} · ${v.name || v.plate}`;
+export const deadlineWhen = (d, now = today()) => (d.date < now ? `überfällig seit ${fmtDate(d.date)}`
+  : daysBetween(now, d.date) > 60 ? `fällig am ${fmtDate(d.date)}` : `fällig ${fmtRelative(d.date, now)} (${fmtDate(d.date)})`);
+
+function DeadlineEditor({ close, vehicle, deadline }) {
+  const [type, setType] = useState(deadline?.type || 'hu');
+  const [date, setDate] = useState(deadline?.date || null);
+  const [note, setNote] = useState(deadline?.note || '');
+  const list = deadlinesOf(vehicle.key);
+  const others = list.filter((d) => d.id !== deadline?.id);
+  const store = (patch) => setDeadlines(vehicle, [...others, { id: deadline?.id || `f${Date.now()}`, type, date, note: note.trim() || null, ...patch }]);
+  const done = () => {
+    const next = nextDeadline({ type }, today());
+    if (next) { store({ date: next }); toast(`Erledigt – nächster Termin ${fmtDate(next)}`); } else { setDeadlines(vehicle, others); toast('Erledigt'); }
+    close(true);
+  };
+  return html`
+    <${Sheet} title=${deadline ? 'Frist' : 'Frist hinzufügen'} close=${() => close(undefined)} onSave=${() => { store({}); close(true); }} saveDisabled=${!date}>
+      <${Section} footer=${type === 'hu' ? 'Der Monat steht auf der Plakette am hinteren Kennzeichen. Die App erinnert 2 Monate vorher in der Übersicht.' : 'Die App erinnert rechtzeitig vorher in der Übersicht.'}>
+        <${Select} label="Art" value=${type} onChange=${(v) => setType(v || 'hu')} options=${DEADLINE_TYPES.map((t) => ({ value: t.id, label: `${t.icon} ${t.name}` }))} />
+        <${DateInput} label="Fällig am" value=${date} onChange=${setDate} />
+        <${TextInput} label="Notiz" placeholder=${type === 'sonstiges' ? 'z. B. Parkausweis verlängern' : 'optional'} value=${note} onInput=${setNote} />
+      <//>
+      ${deadline && html`
+        <${Section} footer=${nextDeadline({ type }, today()) ? `„Erledigt“ setzt den nächsten Termin auf den ${fmtDate(nextDeadline({ type }, today()))}.` : null}>
+          <${Row} onClick=${done} chevron=${false}><span class="grow link-text strong">Erledigt</span><//>
+          <${Row} onClick=${() => { setDeadlines(vehicle, others); close(true); }} chevron=${false}><span class="grow danger">Frist löschen</span><//>
+        <//>`}
+    <//>`;
+}
+
+function DeadlinesSection({ vehicle }) {
+  const [, force] = useState(0);
+  const now = today();
+  const list = [...deadlinesOf(vehicle.key)].sort((a, b) => (a.date < b.date ? -1 : 1));
+  const open = async (deadline) => { if (await openSheet(DeadlineEditor, { vehicle, deadline })) force((x) => x + 1); };
+  return html`
+    <${Section} header="Fristen" footer=${list.length ? null : 'Trage HU/TÜV, Inspektion oder Reifenwechsel ein – die Übersicht erinnert dich rechtzeitig.'}>
+      ${list.map((d) => {
+        const st = deadlineStatus(d, now);
+        return html`
+          <${Row} onClick=${() => open(d)}>
+            <span class="row-icon">${deadlineType(d.type).icon}</span>
+            <span class="grow">${d.type === 'sonstiges' && d.note ? d.note : deadlineType(d.type).name}<br />
+              <span class=${`small ${st === 'ok' ? 'muted' : st === 'overdue' ? 'negative' : 'warning'}`}>${deadlineWhen(d, now)}</span></span>
+          <//>`;
+      })}
+      <${Row} onClick=${() => open(null)} chevron=${false}><span class="grow link-text">＋ Frist hinzufügen</span><//>
+    <//>`;
+}
 
 /** Alle Fahrzeuge: selbst angelegt, aus Verträgen und aus Umsätzen der letzten zwei Jahre */
 export function vehicles() {
@@ -113,7 +179,8 @@ export function VehicleEditor({ close, vehicle }) {
     const key = plateKey(p);
     if (!key) return;
     const rest = named().filter((v) => v.key !== key && v.key !== vehicle?.key);
-    setSetting('vehicles', [...rest, { key, plate: p, name: name.trim() || null }]);
+    const old = named().find((v) => v.key === vehicle?.key || v.key === key);
+    setSetting('vehicles', [...rest, { ...old, key, plate: p, name: name.trim() || null, hidden: undefined }]);
     close(p);
   };
   return html`
@@ -176,6 +243,7 @@ export function VehicleDetail({ id }) {
         ${COST_TYPES.filter((ct) => byType[ct.id] > 0).map((ct) => html`<${Labeled} label=${`${ct.icon} ${ct.name}`} value=${euro(byType[ct.id])} />`)}
         <${Labeled} label="Gesamt" value=${html`<b>${euro(total)}</b>`} />
       <//>
+      <${DeadlinesSection} vehicle=${v} />
       ${contracts.length > 0 && html`
         <${Section} header="Verträge">
           ${contracts.map((c) => html`

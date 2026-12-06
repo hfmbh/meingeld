@@ -1,7 +1,7 @@
 // Fahrzeuge: Kennzeichen in Umsätzen erkennen und Kfz-Kosten (Steuer, Versicherung, Werkstatt …) einem Auto zuordnen.
 // Reine Logik (testbar).
 
-import { fold } from '../util.js';
+import { addMonths, daysBetween, fold } from '../util.js';
 
 // Häufige Abkürzungen in Überweisungstexten, die wie ein Kennzeichen aussehen ("VS-NR 123", "KD-NR 4711")
 const NOT_A_PLATE = new Set(['NR', 'KD', 'RG', 'ID', 'REF', 'EUR', 'DE', 'IBAN', 'BIC', 'SEPA', 'TAN', 'PIN', 'MWST', 'UST', 'VNR', 'KNR', 'BLZ', 'AZ', 'NO']);
@@ -68,4 +68,35 @@ export function costType(t, contractCategory = null) {
   if (/\btuv\b|dekra|\bgtu\b|\bhu\b|\bau\b|prufstelle|prufzentrum|hauptuntersuchung|werkstatt|reifen|inspektion|autohaus|\batu\b|reparatur/.test(f)) return 'werkstatt';
   if (/tankstelle|\baral\b|\bshell\b|\besso\b|totalenergies|\bjet\b|ladestrom|ladesaule|\bhem\b|\bstar\b|agip|avia|raiffeisen/.test(f)) return 'tanken';
   return 'sonstiges';
+}
+
+// ---------- Fristen (HU/TÜV, Inspektion, Reifenwechsel …) ----------
+
+export const DEADLINE_TYPES = [
+  { id: 'hu', name: 'HU/TÜV', icon: '🔍', warnDays: 60 },
+  { id: 'inspektion', name: 'Inspektion', icon: '🔧', warnDays: 30 },
+  { id: 'reifen', name: 'Reifenwechsel', icon: '🛞', warnDays: 21 },
+  { id: 'sonstiges', name: 'Sonstiges', icon: '📌', warnDays: 30 },
+];
+export const deadlineType = (id) => DEADLINE_TYPES.find((t) => t.id === id) || DEADLINE_TYPES[3];
+
+/** Bald fällig (innerhalb der Warnfrist) oder überfällig? */
+export function deadlineStatus(d, now) {
+  const days = daysBetween(now, d.date);
+  if (days < 0) return 'overdue';
+  return days <= deadlineType(d.type).warnDays ? 'soon' : 'ok';
+}
+
+/**
+ * Nächster Termin, wenn die Frist heute erledigt wurde (null = Frist entfällt):
+ * HU alle 24 Monate, Inspektion alle 12 Monate, Reifen zum nächsten Saisonwechsel (Mitte April / Mitte Oktober).
+ */
+export function nextDeadline(d, now) {
+  if (d.type === 'hu') return addMonths(now, 24);
+  if (d.type === 'inspektion') return addMonths(now, 12);
+  if (d.type === 'reifen') {
+    const y = Number(now.slice(0, 4));
+    return [`${y}-04-15`, `${y}-10-15`, `${y + 1}-04-15`].find((x) => daysBetween(now, x) > 60);
+  }
+  return null;
 }
