@@ -118,7 +118,7 @@ async function chooseAccount(item) {
   return options.length === 1 ? options[0].value : chooseAction(`Von welchem Konto wird „${item.name}“ bezahlt?`, options);
 }
 
-async function toggle(item) {
+export async function toggle(item) {
   if (item.status === 'booked') {
     toast('Bereits gebucht – der Haken bleibt');
     return;
