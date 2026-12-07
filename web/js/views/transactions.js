@@ -165,8 +165,8 @@ export function TransactionsList({ params }) {
   const change = new Map();
   const addChange = (day, x) => change.set(day, (change.get(day) || 0) + x);
   for (const t of all) addChange(t.date, t.amount);
-  // Überfälliges zählt erst, wenn abgehakt oder per CSV gebucht
-  for (const i of planned) if (i.status !== 'overdue') addChange(i.day, i.amount);
+  // Überfälliges: der Stand von heute bleibt (erst abgehakt oder per CSV gebucht zählt), ab morgen ist es abgezogen
+  for (const i of planned) addChange(i.status === 'overdue' ? budgetDay : i.day, i.amount);
   for (const b of budgets) if (b.left > 0) addChange(budgetDay, -b.left);
   const base = round2(current - sum(all.filter((t) => t.date > now).map((t) => t.amount))); // Stand am Ende von heute
   const endOfDay = new Map();
