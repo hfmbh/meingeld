@@ -234,7 +234,8 @@ export function PaymentPlan() {
     expected = nowBalance - budgetCut;
     for (let m = current; m <= month; m = monthKey(addMonths(`${m}-01`, 1))) {
       const list = m === month ? items : monthPlan(m, accountId);
-      expected += sum(list.filter((i) => i.status === 'open' || i.status === 'overdue').map((i) => i.amount));
+      // Überfällig und nicht abgehakt zählt erst, wenn abgehakt oder per Import gebucht (bei Bankabruf kommt es noch)
+      expected += sum(list.filter((i) => i.status === 'open' || (i.status === 'overdue' && i.auto)).map((i) => i.amount));
     }
   }
   return html`
@@ -259,7 +260,7 @@ export function PaymentPlan() {
       <//>
       ${!items.length && html`<${Section}><div class="row muted">Keine wiederkehrenden Zahlungen in diesem Monat${accountId ? ' für dieses Konto' : ''}.</div><//>`}
       ${items.length > 0 && html`
-        <${Section} footer="Der Stand am Monatsende rechnet alle noch offenen Zahlungen ein; Abgehaktes ist im aktuellen Stand schon abgezogen. ✓ grün = per Import gebucht (fest). ✓ umrandet = von dir abgehakt – nochmal tippen entfernt den Haken. Kommt der Umsatz später per Import, ersetzt er den abgehakten. Gestrichelt = Konto mit Bankverbindung, dort kommen die Umsätze automatisch.">
+        <${Section} footer="Der Stand am Monatsende rechnet die noch kommenden Zahlungen ein; Überfälliges zählt erst, wenn du es abhakst oder es per Import kommt. Abgehaktes ist im aktuellen Stand schon abgezogen. ✓ grün = per Import gebucht (fest). ✓ umrandet = von dir abgehakt – nochmal tippen entfernt den Haken. Kommt der Umsatz später per Import, ersetzt er den abgehakten. Gestrichelt = Konto mit Bankverbindung, dort kommen die Umsätze automatisch.">
           ${items.map((item) => html`<${PlanRow} item=${item} showAccount=${!accountId && state.accounts.length > 1} />`)}
         <//>`}
     <//>`;

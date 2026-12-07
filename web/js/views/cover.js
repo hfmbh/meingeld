@@ -97,7 +97,8 @@ export function coverTransfers(now = today()) {
   const lastImport = state.transactions.filter((t) => t.accountId === target.id && !t.planned).reduce((m, t) => (t.date > m ? t.date : m), '');
   const pending = !lastImport ? [] : [monthKey(addMonths(now, -1)), monthKey(now)]
     .flatMap((k) => monthPlan(k, target.id, { cover: false }))
-    .filter((i) => i.status === 'overdue' && i.amount < 0 && i.date >= lastImport && i.date < now)
+    // nur bei Bankabruf – sonst zählt Überfälliges erst, wenn abgehakt oder per CSV gebucht
+    .filter((i) => i.status === 'overdue' && i.auto && i.amount < 0 && i.date >= lastImport && i.date < now)
     .map((i) => ({ date: now, amount: i.amount, name: `${i.name} (fällig ${fmtDate(i.date).slice(0, 6)}, noch nicht gebucht)`, pending: true }));
   const payments = [...pending, ...occurrences(series, now, last)];
   const budgetFlows = budgetItems({ remaining: budget.remaining, limit: budget.limit, now, to: last, starts: salaryStarts() });
