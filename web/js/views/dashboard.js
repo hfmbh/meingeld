@@ -12,6 +12,7 @@ import { ForecastHero, UpcomingPayments } from './forecast.js';
 import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 import { bankConfigured, bankSessions, daysLeft } from '../bank.js';
 import { deadlineTitle, deadlineWhen, dueDeadlines, vehicleCosts, vehicles } from './vehicles.js';
+import { dueLoans } from './loans.js';
 import { DuplicatesRow, visiblePairs } from './duplicates.js';
 import { salarySummary } from './salary.js';
 
@@ -84,7 +85,8 @@ export function Dashboard() {
   const expiring = bankConfigured() ? bankSessions().filter((sn) => daysLeft(sn) !== null && daysLeft(sn) < 14) : [];
   const dupCount = visiblePairs().length;
   const carDue = dueDeadlines();
-  const todos = (dupCount ? 1 : 0) + carDue.length + deadlines.length + (openReceipts > 0 ? 1 : 0) + (needsBackup ? 1 : 0) + expiring.length;
+  const loanDue = dueLoans();
+  const todos = (dupCount ? 1 : 0) + carDue.length + loanDue.length + deadlines.length + (openReceipts > 0 ? 1 : 0) + (needsBackup ? 1 : 0) + expiring.length;
 
   return html`
     <${Page} title="Übersicht">
@@ -100,6 +102,11 @@ export function Dashboard() {
             <${Row} href=${link('vertrag', contract.id)}>
               <span class="row-icon">⏰</span>
               <span class="grow">${contract.name}<br /><span class="warning small">Kündigungsfrist endet ${fmtRelative(terms.cancelBy)} (${fmtDateLong(terms.cancelBy)})</span></span>
+            <//>`)}
+          ${loanDue.map(({ loan, st }) => html`
+            <${Row} href=${link('darlehen', loan.id)}>
+              <span class="row-icon">🤝</span>
+              <span class="grow">${loan.name}: Rate ${euro(Math.min(loan.rate || st.rest, st.rest))}<br /><span class=${`small ${st.overdue ? 'negative' : 'warning'}`}>${st.overdue ? `überfällig seit ${fmtDate(st.nextDue)}` : `fällig ${fmtRelative(st.nextDue)}`} – Beleg eintragen</span></span>
             <//>`)}
           ${carDue.map(({ vehicle, deadline, status }) => html`
             <${Row} href=${link('fahrzeug', vehicle.key)}>

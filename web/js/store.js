@@ -568,6 +568,16 @@ export function saveContract(data, existing = null, paymentIds = []) {
 
 // ---------- Belege ----------
 
+/** Dateien eines anderen Bereichs (z. B. Beleg einer Darlehensrate) speichern – landen mit in der Sicherung */
+export function saveFiles(ownerId, blobs) {
+  return persist({ pages: blobs.map((blob, index) => ({ id: uid(), receiptId: ownerId, index, blob, type: blob.type === 'application/pdf' ? 'pdf' : 'image' })) });
+}
+
+export async function deleteFiles(ownerId) {
+  const pages = await pagesOf(ownerId);
+  await remove({ pages: pages.map((p) => p.id) });
+}
+
 export async function saveReceipt(receipt, pageBlobs = []) {
   save('receipts', receipt, { silent: true });
   if (pageBlobs.length) {
