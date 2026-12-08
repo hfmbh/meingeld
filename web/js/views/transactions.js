@@ -27,8 +27,8 @@ const stop = (fn) => (e) => { e.preventDefault(); e.stopPropagation(); fn(); };
 
 /** Abgehakten Umsatz wieder entfernen (Umbuchung: beide Seiten) */
 function uncheck(t) {
-  const m = /:plan-cover-(\d{4}-\d{2}-\d{2})$/.exec(t.id);
-  const list = m ? state.transactions.filter((x) => x.id.endsWith(`:plan-cover-${m[1]}`)) : [t];
+  const m = /:plan-(cover|surplus)-(\d{4}-\d{2}-\d{2})$/.exec(t.id);
+  const list = m ? state.transactions.filter((x) => x.id.endsWith(`:plan-${m[1]}-${m[2]}`)) : [t];
   list.forEach((x) => deleteTransaction(x));
   toast(`Haken bei ${transactionTitle(t)} entfernt`);
 }
@@ -57,7 +57,7 @@ function PlannedRow({ item }) {
       <${MerchantIcon} category=${item.category} name=${item.contract?.provider || item.name} size=${40} />
       <span class="grow ellipsis">
         <span class="ellipsis tx-title">${item.name}</span>
-        <span class="tx-sub ellipsis">${overdue ? '' : item.kind === 'contract' ? html`<span class="tx-chip">Vertrag</span>` : item.kind === 'cover' ? html`<span class="tx-chip">Vorschlag</span>` : html`<span class="tx-chip">geplant</span>`}${overdue ? html`<span class="negative">überfällig seit ${fmtDate(item.date).slice(0, 6)}</span>` : item.kind === 'cover' ? 'mit dem Gehalt' : category(item.category).name}</span>
+        <span class="tx-sub ellipsis">${overdue ? '' : item.kind === 'contract' ? html`<span class="tx-chip">Vertrag</span>` : item.kind === 'cover' || item.kind === 'surplus' ? html`<span class="tx-chip">Vorschlag</span>` : html`<span class="tx-chip">geplant</span>`}${overdue ? html`<span class="negative">überfällig seit ${fmtDate(item.date).slice(0, 6)}</span>` : item.kind === 'cover' ? 'mit dem Gehalt' : item.kind === 'surplus' ? 'Überschuss vor dem Gehalt' : category(item.category).name}</span>
       </span>
       <${ListAmount} value=${item.amount} />
     <//>`;
@@ -149,7 +149,7 @@ export function TransactionsList({ params }) {
   const planned = showPlanned
     ? [...monthPlan(monthKey(addMonths(now, -1)), accountId).filter((i) => i.status === 'overdue'), ...monthPlan(monthKey(now), accountId), ...monthPlan(monthKey(addMonths(now, 1)), accountId)]
       // Überfällig und ohne Bankabruf (zum Abhaken) bzw. Umbuchung noch nicht gemacht: steht unter „Heute“
-      .filter((i) => !i.payment && ((i.status === 'open' && i.date >= now) || (i.status === 'overdue' && (!i.auto || i.kind === 'cover'))))
+      .filter((i) => !i.payment && ((i.status === 'open' && i.date >= now) || (i.status === 'overdue' && (!i.auto || i.kind === 'cover' || i.kind === 'surplus'))))
       .map((i) => ({ ...i, day: i.date < now ? now : i.date }))
       // nur Verträge, Daueraufträge, Erstattungen und regelmäßige Eingänge – keine geschätzten Einkäufe (z. B. Supermarkt)
       .filter((i) => i.kind !== 'recurring' || i.amount > 0)

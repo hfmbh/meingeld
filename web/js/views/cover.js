@@ -52,16 +52,43 @@ function salaryDates(from, to) {
 }
 
 /** Schon erledigte Umbuchung rund um den Gehaltstag (echt gebucht oder abgehakt) */
-function bookedCover(date, source, target) {
+function bookedCover(date, source, target, skip = new Set()) {
   const ids = [`${target.id}:plan-cover-${date}`, `${source?.id}:plan-cover-${date}`];
   const checked = state.transactions.find((t) => ids.includes(t.id));
   const near = (t) => daysBetween(date, t.date) >= -4 && daysBetween(date, t.date) <= 7;
-  const real = state.transactions.find((t) => !t.planned && near(t) && (
+  const real = state.transactions.find((t) => !t.planned && near(t) && !skip.has(t.id) && (
     (t.accountId === target.id && t.amount > 0 && (t.category === 'umbuchung' || isCoverFlow(t, source)))
     || (source && t.accountId === source.id && t.amount < 0 && isCoverFlow(t, target))));
   if (real) return { status: 'booked', tx: real, amount: Math.abs(real.amount) };
   if (checked) return { status: 'checked', tx: checked, amount: Math.abs(checked.amount) };
   return null;
+}
+
+/** Überschuss: Stand des Gehaltskontos direkt vor dem Gehaltseingang (abgerundet) */
+function surplusBefore(date, source, now, roundTo) {
+  let raw;
+  if (date <= now) {
+    raw = balance(source) - sum(state.transactions.filter((t) => t.accountId === source.id && t.date >= date).map((t) => t.amount));
+  } else {
+    const input = forecastInput(now, source.id, { cover: false });
+    raw = balance(source) + sum(occurrences(input.series, addDays(now, 1), addDays(date, -1)).map((o) => o.amount));
+  }
+  const step = roundTo > 0 ? roundTo : 1;
+  return Math.max(0, Math.floor(raw / step + 1e-9) * step);
+}
+
+/** Schon erledigte Überschuss-Umbuchung (abgehakt oder echt gebucht, Betrag passt) */
+function bookedSurplus(date, amount, source, target) {
+  const ids = [`${target.id}:plan-surplus-${date}`, `${source.id}:plan-surplus-${date}`];
+  const checked = state.transactions.find((t) => ids.includes(t.id));
+  if (checked) return { status: 'checked', tx: checked, amount: Math.abs(checked.amount) };
+  if (!(amount > 0)) return null;
+  const near = (t) => daysBetween(date, t.date) >= -4 && daysBetween(date, t.date) <= 7;
+  const fits = (t) => Math.abs(Math.abs(t.amount) - amount) <= Math.max(1, amount * 0.02);
+  const real = state.transactions.find((t) => !t.planned && near(t) && fits(t) && (
+    (t.accountId === target.id && t.amount > 0 && (t.category === 'umbuchung' || isCoverFlow(t, source)))
+    || (t.accountId === source.id && t.amount < 0 && isCoverFlow(t, target))));
+  return real ? { status: 'booked', tx: real, amount: Math.abs(real.amount) } : null;
 }
 
 let cache = { key: null, value: [] };
@@ -82,9 +109,12 @@ export function coverTransfers(now = today()) {
     if (paydays.some((p) => p.date === d.date)) continue;
     const end = dates.find((x) => x.date > d.date)?.date || addMonths(d.date, 1);
     const source = accountById(d.accountId);
-    const done = bookedCover(d.date, source, target);
+    // Überschuss nur für den nächsten (bzw. gerade gewesenen) Gehaltstag – danach hängt er von den Umbuchungen davor ab
+    const surplus = source && !paydays.length ? surplusBefore(d.date, source, now, Number(s.roundTo) || 1) : null;
+    const surplusDone = surplus !== null ? bookedSurplus(d.date, surplus, source, target) : null;
+    const done = bookedCover(d.date, source, target, new Set(surplusDone?.tx ? [surplusDone.tx.id] : []));
     // Vergangener Gehaltstag ohne Umbuchung nur, solange er höchstens 10 Tage her ist
-    paydays.push({ date: d.date, end, booked: done?.amount || 0, done, source });
+    paydays.push({ date: d.date, end, booked: done?.amount || 0, done, source, surplus, surplusDone });
   }
   // Erwartete Bewegungen auf dem Zielkonto (ohne Umbuchungen vom Gehaltskonto)
   const input = forecastInput(now, target.id, { cover: false });
@@ -111,8 +141,10 @@ export function coverTransfers(now = today()) {
       ...r, end: p.end, source: p.source, target, done: p.done, balanceNow: balance(target), lastImport, pendingSum: pending.reduce((a, o) => a + o.amount, 0),
       payments: payments.filter(inPeriod), budgets: budgetFlows.filter(inPeriod).reduce((a, o) => a + o.amount, 0),
       status: p.done ? p.done.status : r.date < now ? 'overdue' : 'open',
+      surplus: p.surplusDone ? p.surplusDone.amount : p.surplus, surplusDone: p.surplusDone,
+      surplusStatus: p.surplusDone ? p.surplusDone.status : r.date < now ? 'overdue' : 'open',
     };
-  }).filter((r) => r.amount > 0 || r.done || r.date >= now);
+  }).filter((r) => r.amount > 0 || r.done || r.date >= now || r.surplus > 0);
   cache = { key, value };
   return value;
 }
@@ -136,8 +168,32 @@ export function coverPlanItems(key, accountIds) {
         status: c.status, accountId: side.accountId,
       });
     }
+    // Überschuss vom Gehaltskonto (Stand vor dem Gehalt)
+    if (c.source && c.surplus > 0) {
+      const ss = [];
+      if (accountIds.has(c.source.id)) ss.push({ accountId: c.source.id, sign: -1, name: `Überschuss an ${c.target.name}` });
+      if (accountIds.has(c.target.id)) ss.push({ accountId: c.target.id, sign: 1, name: `Überschuss von ${c.source.name}` });
+      for (const side of ss) {
+        const payment = c.surplusDone ? state.transactions.find((t) => t.id === `${side.accountId}:plan-surplus-${c.date}`) || c.surplusDone.tx : null;
+        out.push({
+          kind: 'surplus', cover: c, name: side.name, category: 'umbuchung', href: '#/umbuchung', interval: 'monthly',
+          date: c.date, payment, amount: side.sign * c.surplus, status: c.surplusStatus, accountId: side.accountId,
+        });
+      }
+    }
   }
   return out;
+}
+
+/** Überschuss abhaken: auf beiden Konten eintragen; nochmal tippen entfernt beide */
+export function toggleSurplus(c) {
+  const ids = [`${c.source.id}:plan-surplus-${c.date}`, `${c.target.id}:plan-surplus-${c.date}`];
+  const existing = state.transactions.filter((t) => ids.includes(t.id));
+  if (existing.length) { existing.forEach((t) => deleteTransaction(t)); return false; }
+  const base = { key: 'surplus', category: 'umbuchung', purpose: 'Überschuss vor dem Gehalt' };
+  markPaidRecurring({ ...base, counterparty: c.target.name, counterpartyIban: c.target.iban }, c.date, c.source.id, -c.surplus);
+  markPaidRecurring({ ...base, counterparty: c.source.name, counterpartyIban: c.source.iban }, c.date, c.target.id, c.surplus);
+  return true;
 }
 
 /** Abhaken: auf beiden Konten als geplante Umbuchung eintragen; nochmal tippen entfernt beide */
@@ -162,6 +218,13 @@ export function coverSeries(accountId) {
   });
   add(-1, `Umbuchung an ${coverSettings()?.accountId && accountById(coverSettings().accountId).name}`, open.filter((c) => c.source?.id === accountId));
   add(1, 'Umbuchung vom Gehaltskonto', open.filter((c) => c.target.id === accountId));
+  const surplus = coverTransfers().filter((c) => !c.surplusDone && c.surplus > 0 && c.date >= today() && c.source);
+  const addS = (sign, name, list) => list.length && out.push({
+    key: `surplus:${accountId}`, name, amount: sign, interval: 'monthly', next: list[0].date,
+    schedule: list.map((c) => ({ date: c.date, payment: c.surplus })), category: 'umbuchung', source: 'cover',
+  });
+  addS(-1, 'Überschuss an das Ausgabenkonto', surplus.filter((c) => c.source.id === accountId));
+  addS(1, 'Überschuss vom Gehaltskonto', surplus.filter((c) => c.target.id === accountId));
   return out;
 }
 
@@ -206,6 +269,10 @@ export function CoverPage() {
             ${c.payments.map((o) => html`<div class="row small"><span class="muted">${fmtDate(o.date).slice(0, 6)}</span><span class="grow ellipsis">${o.name}</span><span class=${`num ${o.amount > 0 ? 'positive' : ''}`}>${euro(o.amount)}</span></div>`)}
             ${c.amount > 0 && html`<${Row} onClick=${() => { toggleCover(c); toast('Umbuchung abgehakt'); }} chevron=${false}><span class="grow link-text">Als erledigt abhaken</span><//>`}`}
           ${c.status === 'checked' && html`<${Row} onClick=${() => { toggleCover(c); toast('Haken entfernt'); }} chevron=${false}><span class="grow link-text">Haken entfernen</span><//>`}
+          ${c.source && c.surplus !== null && html`
+            <div class="row"><b class="grow">${c.surplusDone ? (c.surplusStatus === 'booked' ? 'Überschuss überwiesen' : 'Überschuss abgehakt') : 'Zusätzlich: Überschuss'} an ${c.target.name}</b><b class="num">${euro(c.surplus)}</b></div>
+            ${!c.surplusDone && html`<div class="row muted small">${c.date > today() ? `Erwarteter Stand ${c.source.name} am Tag vor dem Gehalt` : `Stand ${c.source.name} vor dem Gehaltseingang`}, abgerundet – was vom letzten Gehalt übrig ist.</div>`}
+            ${c.surplus > 0 && (!c.surplusDone || c.surplusStatus === 'checked') && html`<${Row} onClick=${() => toast(toggleSurplus(c) ? 'Überschuss abgehakt' : 'Haken entfernt')} chevron=${false}><span class="grow link-text">${c.surplusDone ? 'Haken entfernen' : 'Überschuss als erledigt abhaken'}</span><//>`}`}
         <//>`)}
     <//>`;
 }
