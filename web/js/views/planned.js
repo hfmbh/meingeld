@@ -18,7 +18,7 @@ import { bankLinkedAccountIds } from '../bank.js';
 import { addDays, addMonths, daysBetween, euro, fmtDate, fmtMonth, monthKey, startOfMonth, sum, today } from '../util.js';
 import { budgetInput, salaryStarts } from './forecast.js';
 import { budgetItems } from '../logic/forecast.js';
-import { coverAccounts, coverPlanItems, isCoverFlow, toggleCover } from './cover.js';
+import { coverAccounts, coverPlanItems, isCoverFlow, toggleCover, toggleSurplus } from './cover.js';
 import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 
 const monthEnd = (key) => addDays(startOfMonth(addMonths(`${key}-01`, 1)), -1);
@@ -106,7 +106,7 @@ export function monthPlan(key, accountId = selectedAccountId(), { cover = true }
 
   // Konten mit Bankverbindung: Umsätze kommen automatisch, dort wird nicht abgehakt
   const linked = bankLinkedAccountIds();
-  for (const i of items) i.auto = i.kind !== 'cover' && !!i.accountId && linked.has(i.accountId);
+  for (const i of items) i.auto = i.kind !== 'cover' && i.kind !== 'surplus' && !!i.accountId && linked.has(i.accountId);
   return items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
@@ -125,6 +125,10 @@ export async function toggle(item) {
   }
   if (item.auto && item.status !== 'checked') {
     toast('Wird automatisch von der Bank abgerufen');
+    return;
+  }
+  if (item.kind === 'surplus') {
+    toast(toggleSurplus(item.cover) ? `${item.name} abgehakt` : `Haken bei ${item.name} entfernt`);
     return;
   }
   if (item.status === 'checked' && item.kind === 'cover') {
@@ -170,7 +174,7 @@ export async function toggle(item) {
   else markPaidRecurring(item.recurring, item.date, accountId, item.amount);
 }
 
-const KIND_TEXT = { contract: '', standingOrder: 'Dauerauftrag · ', recurring: 'regelmäßig · ', refund: 'Erstattung erwartet · ', cover: 'Vorschlag mit dem Gehalt · ' };
+const KIND_TEXT = { contract: '', standingOrder: 'Dauerauftrag · ', recurring: 'regelmäßig · ', refund: 'Erstattung erwartet · ', cover: 'Vorschlag mit dem Gehalt · ', surplus: 'Überschuss vor dem Gehalt · ' };
 const STATUS_TEXT = {
   booked: (i) => `gebucht am ${fmtDate(i.payment.date)}`,
   checked: (i) => `abgehakt · fällig ${fmtDate(i.date)}`,

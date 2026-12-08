@@ -78,7 +78,8 @@ function CoverRow({ date }) {
   if (!coverSettings()) return html`<${Row} href="#/umbuchung"><span class="grow link-text">Umbuchung aufs Ausgabenkonto einrichten</span><//>`;
   const c = coverFor(date);
   if (!c) return null;
-  return html`<${Row} href="#/umbuchung"><span class="grow">Umbuchung an ${c.target.name}<br /><span class="muted small">${c.status === 'booked' ? 'überwiesen' : c.status === 'checked' ? 'abgehakt' : 'Vorschlag'} am ${fmtDate(c.date)}</span></span><span class="num">${euro(c.amount)}</span><//>`;
+  return html`<${Row} href="#/umbuchung"><span class="grow">Umbuchung an ${c.target.name}<br /><span class="muted small">${c.status === 'booked' ? 'überwiesen' : c.status === 'checked' ? 'abgehakt' : 'Vorschlag'} am ${fmtDate(c.date)}</span></span><span class="num">${euro(c.amount)}</span><//>
+    ${c.surplus > 0 && html`<${Row} href="#/umbuchung"><span class="grow">Überschuss an ${c.target.name}<br /><span class="muted small">${c.surplusStatus === 'booked' ? 'überwiesen' : c.surplusStatus === 'checked' ? 'abgehakt' : 'Stand vor dem Gehalt'}</span></span><span class="num">${euro(c.surplus)}</span><//>`}`;
 }
 
 const SHORT = { schicht: 'FS', frei: '', urlaub: 'U', krank: 'K', krankOhneAu: 'K', mehrarbeit: 'MA', mak: 'MAK', taf: 'TAF' };
