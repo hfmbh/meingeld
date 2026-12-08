@@ -57,7 +57,7 @@ function PlannedRow({ item }) {
       <${MerchantIcon} category=${item.category} name=${item.contract?.provider || item.name} size=${40} />
       <span class="grow ellipsis">
         <span class="ellipsis tx-title">${item.name}</span>
-        <span class="tx-sub ellipsis">${item.kind === 'contract' ? html`<span class="tx-chip">Vertrag</span>` : item.kind === 'cover' ? html`<span class="tx-chip">Vorschlag</span>` : html`<span class="tx-chip">geplant</span>`}${overdue ? html`<span class="negative">überfällig seit ${fmtDate(item.date).slice(0, 6)}</span>` : item.kind === 'cover' ? 'mit dem Gehalt' : category(item.category).name}</span>
+        <span class="tx-sub ellipsis">${overdue ? '' : item.kind === 'contract' ? html`<span class="tx-chip">Vertrag</span>` : item.kind === 'cover' ? html`<span class="tx-chip">Vorschlag</span>` : html`<span class="tx-chip">geplant</span>`}${overdue ? html`<span class="negative">überfällig seit ${fmtDate(item.date).slice(0, 6)}</span>` : item.kind === 'cover' ? 'mit dem Gehalt' : category(item.category).name}</span>
       </span>
       <${ListAmount} value=${item.amount} />
     <//>`;
@@ -165,7 +165,8 @@ export function TransactionsList({ params }) {
   const change = new Map();
   const addChange = (day, x) => change.set(day, (change.get(day) || 0) + x);
   for (const t of all) addChange(t.date, t.amount);
-  for (const i of planned) addChange(i.day, i.amount);
+  // Überfälliges: der Stand von heute bleibt (erst abgehakt oder per CSV gebucht zählt), ab morgen ist es abgezogen
+  for (const i of planned) addChange(i.status === 'overdue' ? budgetDay : i.day, i.amount);
   for (const b of budgets) if (b.left > 0) addChange(budgetDay, -b.left);
   const base = round2(current - sum(all.filter((t) => t.date > now).map((t) => t.amount))); // Stand am Ende von heute
   const endOfDay = new Map();

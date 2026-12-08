@@ -11,6 +11,8 @@ import {
 } from '../store.js';
 import { back, confirmDestructive, link, openSheet, toast } from '../ui.js';
 import { addMonths, euro, fmtDate, fmtDateLong, monthsText, parseInputNumber, sum, today, yearOf } from '../util.js';
+import { loanStatus as privateLoanStatus } from '../logic/loans.js';
+import { loans } from './loans.js';
 
 /** Kennzahlen eines Ratenkredits: bezahlte Raten, Restschuld, letzte Rate. */
 export function loanStatus(c) {
@@ -170,6 +172,7 @@ export function ContractsList() {
     <${Page} title="Verträge" actions=${html`<button class="icon-btn" aria-label="Vertrag anlegen" onClick=${() => openSheet(ContractEditor, { prefill: { accountId } })}>＋</button>`}>
       <${AccountSwitch} />
       <${Section}>
+        <${Row} href="#/darlehen"><span class="row-icon">🤝</span><span class="grow">Private Darlehen${loans().length ? html`<br /><span class="muted small">noch offen ${euro(loans().reduce((a, l) => a + privateLoanStatus(l, today()).rest, 0))}</span>` : ''}</span><span class="muted">${loans().length || ''}</span><//>
         <${Row} href="#/belege"><span class="row-icon">🧾</span><span class="grow">Belege & Rechnungen${openReceipts > 0 ? html`<br /><span class="muted small">${openReceipts} noch zuzuordnen</span>` : ''}</span><span class="muted">${state.receipts.length || ''}</span><//>
       <//>
       ${accountId && state.contracts.length > 0 && !mine.length && !suggestions.length && html`

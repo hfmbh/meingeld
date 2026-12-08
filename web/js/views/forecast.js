@@ -9,6 +9,7 @@ import { dueDates } from '../logic/plan.js';
 import { balance, contractActive, isIncluded, nextPayment, paymentBase, setSetting, setting, state } from '../store.js';
 import { link } from '../ui.js';
 import { coverAccounts, coverSeries, isCoverFlow } from './cover.js';
+import { monthPlan } from './planned.js';
 import { AccountSwitch, contractInSelection, inSelection, selectedAccountId, selectedAccounts } from './account-filter.js';
 import { addDays, addMonths, daysBetween, euro, fmtDate, fmtDateLong, fmtDay, fmtMonth, monthKey, startOfMonth, sum, today } from '../util.js';
 
@@ -113,7 +114,11 @@ export function budgetSpent(b, period) {
 export function computeForecast(to, now = today()) {
   const input = forecastInput(now);
   const budget = budgetInput(now);
-  const extra = budgetItems({ remaining: budget.remaining, limit: budget.limit, now, to, starts: salaryStarts() });
+  // Überfällige, noch nicht gebuchte oder abgehakte Zahlungen gehen noch ab (ab morgen)
+  const overdue = [monthKey(addMonths(now, -1)), monthKey(now)].flatMap((k) => monthPlan(k, selectedAccountId()))
+    .filter((i) => i.status === 'overdue' && i.kind !== 'cover' && !i.payment)
+    .map((i) => ({ date: addDays(now, 1), amount: i.amount, name: `${i.name} (überfällig)`, category: i.category, source: 'overdue' }));
+  const extra = [...overdue, ...budgetItems({ remaining: budget.remaining, limit: budget.limit, now, to, starts: salaryStarts() })];
   return { ...forecast({ balance: input.balance, series: input.series, now, to, extra }), input, budget, now, to };
 }
 
