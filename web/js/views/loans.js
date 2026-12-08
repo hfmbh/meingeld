@@ -6,18 +6,13 @@ import { AmountInput, DateInput, Empty, Labeled, Page, ProgressBar, Row, Section
 import { loanStatus, parseTransferReceipt } from '../logic/loans.js';
 import { deleteFiles, pagesOf, saveFiles, setSetting, setting } from '../store.js';
 import { chooseAction, confirmDestructive, link, openSheet, toast } from '../ui.js';
-import { euro, fmtDate, fmtMonth, fmtRelative, today, uid } from '../util.js';
+import { euro, fmtDate, fmtMonth, today, uid } from '../util.js';
 
 export const loans = () => setting('privateLoans', []);
 const loanById = (id) => loans().find((l) => l.id === id) || null;
 const putLoan = (loan) => setSetting('privateLoans', [...loans().filter((l) => l.id !== loan.id), loan]);
 const fileOwner = (paymentId) => `loan:${paymentId}`;
 const sortedPayments = (loan) => [...(loan.payments || [])].sort((a, b) => (a.date < b.date ? 1 : -1));
-
-/** Fällige oder überfällige Raten (für die Übersicht) */
-export function dueLoans(now = today()) {
-  return loans().map((loan) => ({ loan, st: loanStatus(loan, now) })).filter(({ st }) => st.nextDue && (st.overdue || st.dueNow));
-}
 
 // ---------- Beleg lesen ----------
 
@@ -63,7 +58,7 @@ export async function addFromReceipt(loanId = null) {
     if (!loan) { toast('Lege zuerst ein Darlehen an'); return; }
   }
   if (!r || r.amount === null) toast('Betrag nicht erkannt – bitte eintragen');
-  const prefill = { date: r?.date || today(), amount: r?.amount ?? loan.rate ?? null, fees: r?.fees || 0, reference: r?.reference || null, note: '' };
+  const prefill = { date: r?.date || today(), amount: r?.amount ?? loan.rate ?? null, reference: r?.reference || null, note: '' };
   openSheet(PaymentEditor, { loanId: loan.id, prefill, file });
 }
 
@@ -71,10 +66,9 @@ export async function addFromReceipt(loanId = null) {
 
 function PaymentEditor({ close, loanId, payment, prefill, file: newFile }) {
   const loan = loanById(loanId);
-  const p0 = payment || prefill || { date: today(), amount: loan?.rate || null, fees: 0, note: '' };
+  const p0 = payment || prefill || { date: today(), amount: loan?.rate || null, note: '' };
   const [date, setDate] = useState(p0.date);
   const [amount, setAmount] = useState(p0.amount);
-  const [fees, setFees] = useState(p0.fees || 0);
   const [note, setNote] = useState(p0.note || '');
   const [file, setFile] = useState(newFile || null);
   const [hasFile, setHasFile] = useState(!!payment?.hasFile);
@@ -82,7 +76,7 @@ function PaymentEditor({ close, loanId, payment, prefill, file: newFile }) {
   const dup = (loan.payments || []).find((x) => x.id !== payment?.id && ((p0.reference && x.reference === p0.reference) || (x.date === date && Math.abs((x.amount || 0) - (amount || 0)) < 0.005)));
   const store = async () => {
     const id = payment?.id || uid();
-    const record = { id, date, amount: amount || 0, fees: fees || 0, note: note.trim() || null, reference: p0.reference || null, hasFile: hasFile || !!file, fileName: file?.name || payment?.fileName || null };
+    const record = { id, date, amount: amount || 0, note: note.trim() || null, reference: p0.reference || null, hasFile: hasFile || !!file, fileName: file?.name || payment?.fileName || null };
     if (file) { await deleteFiles(fileOwner(id)); await saveFiles(fileOwner(id), [file]); }
     putLoan({ ...loan, payments: [...(loan.payments || []).filter((x) => x.id !== id), record] });
     toast(payment ? 'Zahlung geändert' : `${euro(record.amount)} eingetragen`);
@@ -97,10 +91,9 @@ function PaymentEditor({ close, loanId, payment, prefill, file: newFile }) {
   const attach = async () => { const f = await pickFile(); if (f) { setFile(f); setHasFile(true); } };
   return html`
     <${Sheet} title=${payment ? 'Zahlung' : 'Zahlung eintragen'} close=${() => close(undefined)} onSave=${store} saveDisabled=${!date || !(amount > 0)}>
-      <${Section} header=${loan.name} footer=${dup ? `⚠️ Es gibt schon eine Zahlung vom ${fmtDate(dup.date)} über ${euro(dup.amount)}${p0.reference && dup.reference === p0.reference ? ' mit derselben Referenz' : ''}.` : 'Gebühren (z. B. Überweisungsgebühr) zählen nicht zur Tilgung, werden aber mitgezählt.'}>
+      <${Section} header=${loan.name} footer=${dup ? `⚠️ Es gibt schon eine Zahlung vom ${fmtDate(dup.date)} über ${euro(dup.amount)}${p0.reference && dup.reference === p0.reference ? ' mit derselben Referenz' : ''}.` : 'Nur der überwiesene Betrag wird von der Gesamtsumme abgezogen – Gebühren nicht.'}>
         <${DateInput} label="Datum" value=${date} onChange=${setDate} />
-        <${AmountInput} label="Betrag (Tilgung)" value=${amount} onChange=${setAmount} />
-        <${AmountInput} label="Gebühren" value=${fees} onChange=${setFees} />
+        <${AmountInput} label="Betrag" value=${amount} onChange=${setAmount} />
         <${TextInput} label="Notiz" placeholder="optional" value=${note} onInput=${setNote} />
       <//>
       <${Section} header="Beleg">
@@ -130,11 +123,9 @@ function LoanEditor({ close, loan }) {
   const [principal, setPrincipal] = useState(loan?.principal ?? null);
   const [paidBefore, setPaidBefore] = useState(loan?.paidBefore ?? 0);
   const [rate, setRate] = useState(loan?.rate ?? null);
-  const [dueDay, setDueDay] = useState(loan?.dueDay ?? 1);
-  const [startDate, setStartDate] = useState(loan?.startDate || null);
   const [note, setNote] = useState(loan?.note || '');
   const store = () => {
-    const record = { ...(loan || { id: uid(), payments: [] }), name: name.trim(), lender: lender.trim() || null, principal: principal || 0, paidBefore: paidBefore || 0, rate: rate || 0, dueDay: Math.min(31, Math.max(1, Number(dueDay) || 1)), startDate, note: note.trim() || null };
+    const record = { ...(loan || { id: uid(), payments: [] }), name: name.trim(), lender: lender.trim() || null, principal: principal || 0, paidBefore: paidBefore || 0, rate: rate || 0, note: note.trim() || null };
     putLoan(record);
     close(record.id);
   };
@@ -150,12 +141,10 @@ function LoanEditor({ close, loan }) {
         <${TextInput} label="Bezeichnung" placeholder="z. B. Darlehen Onkel" value=${name} onInput=${setName} />
         <${TextInput} label="Darlehensgeber" placeholder="Name auf dem Beleg" value=${lender} onInput=${setLender} />
       <//>
-      <${Section} footer="„Schon zurückgezahlt“: alles, was vor dem Eintragen in die App bezahlt wurde (ohne Beleg).">
-        <${AmountInput} label="Darlehenssumme" value=${principal} onChange=${setPrincipal} />
+      <${Section} footer="„Schon zurückgezahlt“: alles, was vor dem Eintragen in die App bezahlt wurde. Die monatliche Rate ist optional und dient nur zur Schätzung, wann alles abbezahlt ist.">
+        <${AmountInput} label="Gesamtsumme" value=${principal} onChange=${setPrincipal} />
         <${AmountInput} label="Schon zurückgezahlt" value=${paidBefore} onChange=${setPaidBefore} />
         <${AmountInput} label="Monatliche Rate" value=${rate} onChange=${setRate} />
-        <label class="row field"><span class="label">Fällig am (Tag im Monat)</span><input inputmode="numeric" class="num" value=${dueDay} onInput=${(e) => setDueDay(e.target.value)} aria-label="Fällig am Tag" /></label>
-        <${DateInput} label="Erste Rate ab" value=${startDate} onChange=${setStartDate} />
         <${TextInput} label="Notiz" placeholder="optional, z. B. Absprache" value=${note} onInput=${setNote} />
       <//>
       ${loan && html`<${Section}><${Row} onClick=${remove} chevron=${false}><span class="grow danger">Darlehen löschen</span><//><//>`}
@@ -164,7 +153,7 @@ function LoanEditor({ close, loan }) {
 
 // ---------- Seiten ----------
 
-const dueText = (st, now = today()) => (!st.nextDue ? 'abbezahlt 🎉' : st.overdue ? `Rate überfällig seit ${fmtDate(st.nextDue)}` : `nächste Rate ${fmtRelative(st.nextDue, now)} (${fmtDate(st.nextDue)})`);
+const progressText = (l, st) => (st.rest <= 0 ? 'abbezahlt 🎉' : `${euro(st.paid)} von ${euro(l.principal)} zurückgezahlt`);
 
 export function LoansList() {
   const now = today();
@@ -183,7 +172,7 @@ export function LoansList() {
             <${Row} href=${link('darlehen', l.id)}>
               <span class="row-icon">🤝</span>
               <span class="grow"><span>${l.name}</span><br />
-                <span class=${`small ${st.overdue ? 'negative' : 'muted'}`}>${dueText(st, now)}</span>
+                <span class="small muted">${progressText(l, st)}</span>
                 <${ProgressBar} ratio=${st.progress} color="var(--green)" /></span>
               <span class="num">${euro(st.rest)}</span>
             <//>`)}
@@ -210,11 +199,9 @@ export function LoanDetail({ id }) {
           <div class="tile"><span class="muted small">Zurückgezahlt</span><b class="positive">${euro(st.paid)}</b></div>
         </div>
         <div class="row"><${ProgressBar} ratio=${st.progress} color="var(--green)" /></div>
-        <${Labeled} label="Darlehen" value=${euro(loan.principal)} />
-        ${loan.rate > 0 && html`<${Labeled} label="Monatliche Rate" value=${`${euro(loan.rate)} am ${loan.dueDay}.`} />`}
-        <div class="row"><span class="grow">Nächste Rate</span><span class=${st.overdue ? 'negative' : 'muted'}>${dueText(st, now).replace(/^nächste Rate /, '')}</span></div>
-        ${st.monthsLeft > 0 && st.payoff && html`<${Labeled} label="Abbezahlt voraussichtlich" value=${`${fmtMonth(st.payoff.slice(0, 7))} (${st.monthsLeft} ${st.monthsLeft === 1 ? 'Rate' : 'Raten'})`} />`}
-        ${st.fees > 0 && html`<${Labeled} label="Gebühren bisher" value=${euro(st.fees)} />`}
+        <${Labeled} label="Gesamtsumme" value=${euro(loan.principal)} />
+        ${loan.rate > 0 && html`<${Labeled} label="Monatliche Rate" value=${euro(loan.rate)} />`}
+        ${st.monthsLeft > 0 && st.payoff && html`<${Labeled} label="Abbezahlt voraussichtlich" value=${`${fmtMonth(st.payoff.slice(0, 7))} (noch ${st.monthsLeft} ${st.monthsLeft === 1 ? 'Rate' : 'Raten'})`} />`}
         ${loan.lender && html`<${Labeled} label="Darlehensgeber" value=${loan.lender} />`}
         ${loan.note && html`<div class="row muted small">${loan.note}</div>`}
       <//>
@@ -227,7 +214,7 @@ export function LoanDetail({ id }) {
         ${sortedPayments(loan).map((p) => html`
           <${Row} onClick=${() => openPayment(p)}>
             <span class="row-icon">${p.hasFile ? '📎' : '✍️'}</span>
-            <span class="grow"><span>${fmtDate(p.date)}</span>${(p.fees > 0 || p.note) ? html`<br /><span class="muted small">${[p.fees > 0 && `+ ${euro(p.fees)} Gebühren`, p.note].filter(Boolean).join(' · ')}</span>` : ''}</span>
+            <span class="grow"><span>${fmtDate(p.date)}</span>${p.note ? html`<br /><span class="muted small">${p.note}</span>` : ''}</span>
             <span class="num">${euro(p.amount)}</span>
           <//>`)}
       <//>
