@@ -16,6 +16,7 @@ export const BACKGROUNDS = [
   { value: 'standard', label: 'Standard' },
   { value: 'schwarz', label: 'Schwarz' },
   { value: 'getoent', label: 'Getönt' },
+  { value: 'granit', label: 'Granit' },
 ];
 
 export function readColors() {
