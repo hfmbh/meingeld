@@ -135,7 +135,13 @@ export const receiptById = (id) => state.receipts.find((r) => r.id === id);
 export const isIncluded = (t) => accountById(t.accountId)?.included !== false;
 export const balance = (account) => account.openingBalance + sum(state.transactions.filter((t) => t.accountId === account.id).map((t) => t.amount));
 /** Kontostand von heute: von Hand eingetragene Umsätze mit späterem Datum zählen erst an ihrem Tag (abgehakte sofort) */
-export const balanceToday = (account, now = today()) => balance(account) - sum(state.transactions.filter((t) => t.accountId === account.id && t.date > now && !t.planned).map((t) => t.amount));
+/** Noch nicht eingegangen: von Hand eingetragen und nicht abgehakt (oder Datum in der Zukunft). Zählt erst, wenn abgehakt oder per CSV gekommen. */
+export const isOpen = (t, now = today()) => !t.planned && (t.manual && t.open !== undefined ? t.open : t.date > now);
+/** Kann abgehakt werden: von Hand eingetragen und als erwartet gemerkt */
+export const checkable = (t, now = today()) => !t.planned && t.manual && (t.open !== undefined || t.date > now);
+/** Erwarteten Umsatz abhaken (eingegangen) oder wieder öffnen */
+export const setOpen = (t, open) => update('transactions', t, { open });
+export const balanceToday = (account, now = today()) => balance(account) - sum(state.transactions.filter((t) => t.accountId === account.id && isOpen(t, now)).map((t) => t.amount));
 export const transactionsOfContract = (id) => state.transactions.filter((t) => t.contractId === id).sort((a, b) => (a.date < b.date ? 1 : -1));
 export const receiptsOfContract = (id) => state.receipts.filter((r) => r.contractId === id);
 export const receiptsOfTransaction = (id) => state.receipts.filter((r) => r.transactionId === id);
@@ -346,7 +352,7 @@ export function importRows(rows, account, keepBalance) {
   const enriched = [];
   let skipped = 0;
   // Abgehakte (vorgemerkte) Zahlungen: der echte Umsatz ersetzt sie
-  const planned = state.transactions.filter((t) => t.accountId === account.id && t.planned);
+  const planned = state.transactions.filter((t) => t.accountId === account.id && (t.planned || isOpen(t)));
   const replaced = [];
   // Derselbe Umsatz schon aus einer anderen Quelle da (z. B. CSV und PDF-Kontoauszug oder Bankabruf)?
   const others = state.transactions.filter((t) => t.accountId === account.id && sourceOf(t));
