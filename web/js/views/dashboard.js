@@ -1,7 +1,7 @@
 import { html, useState } from '../lib.js';
 import { Amount, CategoryIcon, Donut, Empty, Page, Row, Section } from '../components.js';
 import { category, countsInStatistics } from '../logic/categories.js';
-import { balance, contractActive, contractMonthly, isIncluded, state, upcomingDeadlines, setting } from '../store.js';
+import { balance, balanceToday, contractActive, contractMonthly, isIncluded, state, upcomingDeadlines, setting } from '../store.js';
 import { link, openSheet } from '../ui.js';
 import { addMonths, daysBetween, euro, fmtDate, fmtDateLong, fmtMonth, fmtRelative, monthKey, sum, today } from '../util.js';
 import { TransactionRow } from './transactions.js';
@@ -60,7 +60,7 @@ export function Dashboard() {
 
   const accountId = selectedAccountId();
   const included = selectedAccounts(accountId);
-  const total = sum(included.map(balance));
+  const total = sum(included.map((a) => balanceToday(a)));
   const monthTx = state.transactions.filter((t) => inSelection(t, accountId) && monthKey(t.date) === month && countsInStatistics(t.category));
   const income = sum(monthTx.filter((t) => t.amount > 0).map((t) => t.amount));
   const expenses = sum(monthTx.filter((t) => t.amount < 0).map((t) => t.amount));

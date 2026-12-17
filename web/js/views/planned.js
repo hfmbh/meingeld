@@ -10,7 +10,7 @@ import { category } from '../logic/categories.js';
 import { detect, inSeries } from '../logic/detector.js';
 import { detectIncome } from '../logic/forecast.js';
 import {
-  accountById, assignContractManually, balance, contractAccountId, contractAmountOn, deleteTransaction, markPaid, markPaidRecurring, paymentBase,
+  accountById, assignContractManually, balance, balanceToday, contractAccountId, contractAmountOn, deleteTransaction, markPaid, markPaidRecurring, paymentBase,
   state, transactionsOfContract, update,
 } from '../store.js';
 import { chooseAction, link, toast } from '../ui.js';
@@ -225,6 +225,7 @@ export function PaymentPlan() {
   const current = monthKey(today());
   const accounts = selectedAccounts(accountId);
   const nowBalance = sum(accounts.map(balance));
+  const todayBalance = sum(accounts.map((a) => balanceToday(a)));
   // Davon nur abgehakt (noch nicht per Import gebucht)
   const ids = new Set(accounts.map((a) => a.id));
   const checkedSum = sum(state.transactions.filter((t) => t.planned && ids.has(t.accountId)).map((t) => t.amount));
@@ -255,8 +256,8 @@ export function PaymentPlan() {
         <div class="row tiles">
           ${expected !== null && html`<div class="tile"><span class="muted small">Erwartet am ${fmtDate(monthEnd(month)).slice(0, 6)}</span><b class=${expected < 0 ? 'negative' : ''}>${euro(expected)}</b>
             ${budgetCut > 0 && html`<a class="muted small" href="#/budgets">inkl. Budgets −${euro(budgetCut)}</a>`}</div>`}
-          <div class="tile"><span class="muted small">Aktuell inkl. abgehakt</span><b class=${nowBalance < 0 ? 'negative' : ''}>${euro(nowBalance)}</b>
-            ${checkedSum !== 0 && html`<span class="muted small">laut Bank ${euro(nowBalance - checkedSum)}</span>`}</div>
+          <div class="tile"><span class="muted small">Aktuell inkl. abgehakt</span><b class=${todayBalance < 0 ? 'negative' : ''}>${euro(todayBalance)}</b>
+            ${checkedSum !== 0 && html`<span class="muted small">laut Bank ${euro(todayBalance - checkedSum)}</span>`}</div>
         </div>
         <div class="row tiles">
           <div class="tile"><span class="muted small">Bezahlt</span><b>${done.length} von ${items.length}</b></div>

@@ -36,13 +36,15 @@ function uncheck(t) {
 export function TransactionRow({ t, showDate = false }) {
   const hasReceipt = state.receipts.some((r) => r.transactionId === t.id);
   const checked = t.planned && t.id.includes(':plan-');
+  // Von Hand eingetragen mit späterem Datum: noch nicht da (zählt erst an seinem Tag)
+  const expected = !t.planned && t.date > today();
   return html`
-    <${Row} href=${link('umsatz', t.id)} chevron=${false} className=${`tx-row ${t.planned ? 'tx-future' : ''}`}>
+    <${Row} href=${link('umsatz', t.id)} chevron=${false} className=${`tx-row ${t.planned || expected ? 'tx-future' : ''}`}>
       ${checked && html`<button type="button" class="check checked" aria-label=${`Haken bei ${transactionTitle(t)} entfernen`} aria-pressed="true" onClick=${stop(() => uncheck(t))}>✓</button>`}
       <${MerchantIcon} category=${t.category} name=${t.counterparty} purpose=${t.purpose} size=${40} />
       <span class="grow ellipsis">
         <span class="ellipsis tx-title">${transactionTitle(t)}</span>
-        <span class="tx-sub ellipsis">${showDate ? `${fmtDate(t.date)} · ` : ''}${t.contractId ? html`<span class="tx-chip">Vertrag</span>` : ''}${category(t.category).name}${hasReceipt ? ' · 📎' : ''}</span>
+        <span class="tx-sub ellipsis">${showDate ? `${fmtDate(t.date)} · ` : ''}${expected ? html`<span class="tx-chip">erwartet</span>` : t.contractId ? html`<span class="tx-chip">Vertrag</span>` : ''}${category(t.category).name}${hasReceipt ? ' · 📎' : ''}</span>
       </span>
       <${ListAmount} value=${t.amount} />
     <//>`;
