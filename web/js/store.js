@@ -134,6 +134,8 @@ export const receiptById = (id) => state.receipts.find((r) => r.id === id);
 
 export const isIncluded = (t) => accountById(t.accountId)?.included !== false;
 export const balance = (account) => account.openingBalance + sum(state.transactions.filter((t) => t.accountId === account.id).map((t) => t.amount));
+/** Kontostand von heute: von Hand eingetragene Umsätze mit späterem Datum zählen erst an ihrem Tag (abgehakte sofort) */
+export const balanceToday = (account, now = today()) => balance(account) - sum(state.transactions.filter((t) => t.accountId === account.id && t.date > now && !t.planned).map((t) => t.amount));
 export const transactionsOfContract = (id) => state.transactions.filter((t) => t.contractId === id).sort((a, b) => (a.date < b.date ? 1 : -1));
 export const receiptsOfContract = (id) => state.receipts.filter((r) => r.contractId === id);
 export const receiptsOfTransaction = (id) => state.receipts.filter((r) => r.transactionId === id);
@@ -171,7 +173,9 @@ export const contractMatchInfo = (c) => ({
 
 /** Datum der letzten regulären Zahlung (ähnlicher Betrag, nicht z. B. eine Nachzahlung), sonst Vertragsbeginn */
 export function paymentBase(c) {
-  const payments = transactionsOfContract(c.id);
+  const sign = category(c.category).income ? 1 : -1;
+  const all = transactionsOfContract(c.id);
+  const payments = all.filter((t) => Math.sign(t.amount) === sign).length ? all.filter((t) => Math.sign(t.amount) === sign) : all;
   const regular = payments.find((t) => c.amount > 0 && Math.abs(Math.abs(t.amount) - c.amount) / c.amount <= 0.15) || payments[0];
   return regular?.date || c.startDate || null;
 }

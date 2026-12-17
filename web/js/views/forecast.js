@@ -6,7 +6,7 @@ import { category, interval } from '../logic/categories.js';
 import { detect } from '../logic/detector.js';
 import { budgetItems, detectIncome, forecast, occurrences, periodAt } from '../logic/forecast.js';
 import { dueDates } from '../logic/plan.js';
-import { balance, contractActive, isIncluded, nextPayment, paymentBase, setSetting, setting, state } from '../store.js';
+import { balance, balanceToday, contractActive, isIncluded, nextPayment, paymentBase, setSetting, setting, state } from '../store.js';
 import { link } from '../ui.js';
 import { coverAccounts, coverSeries, isCoverFlow } from './cover.js';
 import { monthPlan } from './planned.js';
@@ -245,7 +245,7 @@ export function Forecast() {
       <${Section} footer=${f.budget.list.length
         ? 'Berücksichtigt wiederkehrende Zahlungen (Verträge, Daueraufträge, regelmäßige Lastschriften und Eingänge) und deine Budgets: Was diesen Monat noch übrig ist, gilt bis Monatsende als ausgegeben, danach jeden Monat das volle Limit.'
         : 'Berücksichtigt nur wiederkehrende Zahlungen: Verträge, Daueraufträge und regelmäßige Lastschriften und Eingänge. Einkäufe und andere einmalige Ausgaben kommen noch dazu – lege Budgets an, damit sie eingerechnet werden.'}>
-        <${Labeled} label="Kontostand heute" value=${euro(f.input.balance)} />
+        <${Labeled} label="Kontostand heute" value=${euro(sum(selectedAccounts().map((a) => balanceToday(a))))} />
         <${Labeled} label="Regelmäßige Einnahmen" value=${html`<span class="positive">${euro(f.income)}</span>`} />
         <${Labeled} label="Wiederkehrende Ausgaben" value=${euro(f.fixed)} />
         ${f.budgets !== 0 && html`<${Labeled} label=${html`<a href="#/budgets" class="link-text">Budgets</a> <span class="muted small">(${euro(f.budget.remaining)} diesen Monat noch frei)</span>`} value=${euro(f.budgets)} />`}

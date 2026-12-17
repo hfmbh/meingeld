@@ -17,7 +17,7 @@ const withTimeout = (promise, ms, message) => Promise.race([
   new Promise((_, reject) => setTimeout(() => reject(userError(message)), ms)),
 ]);
 import {
-  accountById, balance, deleteAccount, deleteBudget, deleteEverything, exportBackup, importBackup, importRows, isIncluded,
+  accountById, balance, balanceToday, deleteAccount, deleteBudget, deleteEverything, exportBackup, importBackup, importRows, isIncluded,
   newAccount, save, setCurrentBalance, setSetting, setting, state, update,
 } from '../store.js';
 import { back, confirmDestructive, link, openSheet, toast } from '../ui.js';
@@ -136,7 +136,7 @@ export const backupDirty = () => !!setting('backupDirty') && (state.transactions
 export function Accounts() {
   const [busy, setBusy] = useState(false);
   const [theme, setTheme] = useState(readTheme);
-  const total = sum(state.accounts.filter((a) => a.included !== false).map(balance));
+  const total = sum(state.accounts.filter((a) => a.included !== false).map((a) => balanceToday(a)));
   const lastBackup = setting('lastBackup');
 
   const [folder, setFolder] = useState(null);
@@ -164,7 +164,7 @@ export function Accounts() {
           <${Row} href=${link('konto', a.id)}>
             <span class="row-icon">${accountKind(a.kind).icon}</span>
             <span class="grow ellipsis"><span>${a.name}</span><span class="muted small mono">${a.iban ? formatIban(a.iban) : accountKind(a.kind).name}</span></span>
-            <span class=${a.included === false ? 'dim' : ''}><${Amount} value=${balance(a)} /></span>
+            <span class=${a.included === false ? 'dim' : ''}><${Amount} value=${balanceToday(a)} /></span>
           <//>`)}
         <${Row} onClick=${() => openSheet(AccountEditor, {})} chevron=${false}><span class="grow link-text">＋ Konto anlegen</span><//>
       <//>
@@ -310,7 +310,7 @@ export function AccountDetail({ id }) {
       <${Section}>
         <div class="row stack center">
           <span class="row-icon big">${accountKind(a.kind).icon}</span>
-          <span class="big-number"><${Amount} value=${balance(a)} /></span>
+          <span class="big-number"><${Amount} value=${balanceToday(a)} /></span>
           ${a.iban && html`<span class="muted small mono">${formatIban(a.iban)}</span>`}
         </div>
       <//>
@@ -329,11 +329,12 @@ export function AccountEditor({ close, account }) {
   const [name, setName] = useState(account?.name || '');
   const [kind, setKind] = useState(account?.kind || 'girokonto');
   const [iban, setIban] = useState(account?.iban || '');
-  const [current, setCurrent] = useState(account ? balance(account) : null);
+  const [current, setCurrent] = useState(account ? balanceToday(account) : null);
   const saveIt = () => {
     if (account) {
       update('accounts', account, { name: name.trim(), kind, iban: iban.replace(/\s/g, '').toUpperCase() || null });
-      if (current !== null && Math.abs(current - balance(account)) > 0.004) setCurrentBalance(account, current);
+      // eingegebener Stand gilt für heute; später datierte, von Hand eingetragene Umsätze kommen obendrauf
+      if (current !== null && Math.abs(current - balanceToday(account)) > 0.004) setCurrentBalance(account, current + balance(account) - balanceToday(account));
     } else {
       newAccount({ name: name.trim(), kind, iban: iban.replace(/\s/g, '').toUpperCase(), currentBalance: current || 0 });
     }
