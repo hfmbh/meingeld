@@ -6,7 +6,7 @@ import { displayName } from '../logic/detector.js';
 import { detectUtility } from '../logic/invoice.js';
 import {
   accountById, assignContractManually, balance, contractById, deleteTransaction, isIncluded, learnedRules, receiptsOfTransaction, rememberCategory,
-  saveTransaction, state, transactionById, update,
+  saveTransaction, state, transactionById, update, isOpen, checkable, setOpen,
 } from '../store.js';
 import { back, confirmDestructive, link, openSheet, toast } from '../ui.js';
 import { addDays, addMonths, euro, fmtDate, fmtDay, fmtMonth, monthKey, round2, sum, today } from '../util.js';
@@ -36,11 +36,13 @@ function uncheck(t) {
 export function TransactionRow({ t, showDate = false }) {
   const hasReceipt = state.receipts.some((r) => r.transactionId === t.id);
   const checked = t.planned && t.id.includes(':plan-');
-  // Von Hand eingetragen mit späterem Datum: noch nicht da (zählt erst an seinem Tag)
-  const expected = !t.planned && t.date > today();
+  // Von Hand eingetragen und noch nicht eingegangen: zählt erst, wenn abgehakt
+  const expected = isOpen(t);
+  const manualCheck = !checked && checkable(t);
   return html`
     <${Row} href=${link('umsatz', t.id)} chevron=${false} className=${`tx-row ${t.planned || expected ? 'tx-future' : ''}`}>
       ${checked && html`<button type="button" class="check checked" aria-label=${`Haken bei ${transactionTitle(t)} entfernen`} aria-pressed="true" onClick=${stop(() => uncheck(t))}>✓</button>`}
+      ${manualCheck && html`<button type="button" class=${`check ${expected ? '' : 'checked'}`} aria-label=${`${transactionTitle(t)} ${expected ? 'abhaken' : 'Haken entfernen'}`} aria-pressed=${expected ? 'false' : 'true'} onClick=${stop(() => setOpen(t, !expected))}>${expected ? '' : '✓'}</button>`}
       <${MerchantIcon} category=${t.category} name=${t.counterparty} purpose=${t.purpose} size=${40} />
       <span class="grow ellipsis">
         <span class="ellipsis tx-title">${transactionTitle(t)}</span>
@@ -325,6 +327,10 @@ export function TransactionDetail({ id }) {
         </div>
       <//>
 
+      ${checkable(t) && html`<${Section} footer="Zählt erst zum Kontostand, wenn abgehakt oder per CSV-Import gekommen.">
+        <${Toggle} label=${t.amount > 0 ? 'Eingegangen' : 'Abgebucht'} checked=${!isOpen(t)} onChange=${(v) => setOpen(t, !v)} />
+      <//>`}
+
       <${Section} header="Kategorie">
         <${Select} label="Kategorie" value=${t.category} onChange=${changeCategory}
           options=${CATEGORIES.map((c) => ({ value: c.id, label: `${c.icon} ${c.name}` }))} />
@@ -379,6 +385,8 @@ export function TransactionEditor({ close, transaction, preset, accountId: prese
 
   const save = () => {
     saveTransaction({
+      // In der Zukunft eingetragen: erwartet, zählt erst nach dem Abhaken
+      ...(t?.open === undefined && date > today() ? { open: true } : {}),
       accountId, date, amount: signed, counterparty: counterparty.trim() || null, purpose: purpose.trim() || null,
       category: suggested, categoryManual: catTouched || !!t?.categoryManual,
     }, t);
