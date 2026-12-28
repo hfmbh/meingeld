@@ -7,7 +7,7 @@ import { toast } from '../ui.js';
 import { coverPlan } from '../logic/cover.js';
 import { dueDates } from '../logic/plan.js';
 import { budgetItems, occurrences } from '../logic/forecast.js';
-import { accountById, balance, contractAccountId, contractActive, markPaidRecurring, paymentBase, deleteTransaction, setSetting, setting, state } from '../store.js';
+import { accountById, balance, contractAccountId, isOpen, contractActive, markPaidRecurring, paymentBase, deleteTransaction, setSetting, setting, state } from '../store.js';
 import { addDays, addMonths, daysBetween, euro, fmtDate, monthKey, startOfMonth, sum, today } from '../util.js';
 import { budgetInput, forecastInput, salaryStarts } from './forecast.js';
 import { monthPlan } from './planned.js';
@@ -43,10 +43,17 @@ function salaryDates(from, to) {
   for (const c of state.contracts) {
     if (c.category !== 'gehalt' || !contractActive(c)) continue;
     const accountId = contractAccountId(c);
+    // Schon eingegangene Gehälter (dem Vertrag zugeordnet oder Kategorie Gehalt auf dem Konto)
+    const paid = state.transactions.filter((t) => !t.planned && t.amount > 0
+      && (t.contractId === c.id || (t.accountId === accountId && t.category === 'gehalt')));
     for (const date of dueDates({
       anchor: paymentBase(c), intervalId: c.interval, from, to,
       startDate: c.startDate, endDate: c.endDate, schedule: c.schedule?.length ? c.schedule : null,
-    })) out.push({ date, accountId });
+    })) {
+      // Früher oder später eingegangen? Dann zählt der echte Tag
+      const real = paid.find((t) => Math.abs(daysBetween(date, t.date)) <= 7);
+      out.push({ date: real ? real.date : date, accountId, salary: real || null });
+    }
   }
   return out.sort((a, b) => (a.date < b.date ? -1 : 1));
 }
@@ -65,10 +72,13 @@ function bookedCover(date, source, target, skip = new Set()) {
 }
 
 /** Überschuss: Stand des Gehaltskontos direkt vor dem Gehaltseingang (abgerundet) */
-function surplusBefore(date, source, now, roundTo) {
+function surplusBefore(date, source, target, salary, now, roundTo) {
   let raw;
   if (date <= now) {
-    raw = balance(source) - sum(state.transactions.filter((t) => t.accountId === source.id && t.date >= date).map((t) => t.amount));
+    // Ohne das Gehalt selbst, ohne Umbuchungen ans Ausgabenkonto an dem Tag und ohne alles danach
+    const after = (t) => t.date > date || t.id === salary?.id || isOpen(t, now)
+      || (t.date === date && ((t.category === 'gehalt' && t.amount > 0) || /:plan-(cover|surplus)-/.test(t.id) || (t.amount < 0 && isCoverFlow(t, target))));
+    raw = balance(source) - sum(state.transactions.filter((t) => t.accountId === source.id && after(t)).map((t) => t.amount));
   } else {
     const input = forecastInput(now, source.id, { cover: false });
     raw = balance(source) + sum(occurrences(input.series, addDays(now, 1), addDays(date, -1)).map((o) => o.amount));
@@ -110,7 +120,7 @@ export function coverTransfers(now = today()) {
     const end = dates.find((x) => x.date > d.date)?.date || addMonths(d.date, 1);
     const source = accountById(d.accountId);
     // Überschuss nur für den nächsten (bzw. gerade gewesenen) Gehaltstag – danach hängt er von den Umbuchungen davor ab
-    const surplus = source && !paydays.length ? surplusBefore(d.date, source, now, Number(s.roundTo) || 1) : null;
+    const surplus = source && !paydays.length ? surplusBefore(d.date, source, target, d.salary, now, Number(s.roundTo) || 1) : null;
     const surplusDone = surplus !== null ? bookedSurplus(d.date, surplus, source, target) : null;
     const done = bookedCover(d.date, source, target, new Set(surplusDone?.tx ? [surplusDone.tx.id] : []));
     // Vergangener Gehaltstag ohne Umbuchung nur, solange er höchstens 10 Tage her ist
