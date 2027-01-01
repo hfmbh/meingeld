@@ -14,3 +14,20 @@ export function backupName(date = new Date()) {
 export function backupsToDelete(names, keep = 3) {
   return names.filter((n) => BACKUP_RE.test(n)).sort((a, b) => (stamp(a) < stamp(b) ? 1 : stamp(a) > stamp(b) ? -1 : 0)).slice(keep);
 }
+
+/** Einstellungen, die nie in einer Sicherungsdatei landen (die Datei ist unverschlüsselt) */
+const SECRET_SETTINGS = ['bankToken'];
+
+/** Einstellungen für die Sicherungsdatei, ohne Zugangsdaten */
+export const settingsForBackup = (settings) => Object.entries(settings)
+  .filter(([key]) => !SECRET_SETTINGS.includes(key)).map(([key, value]) => ({ key, value }));
+
+/**
+ * Einstellungen nach dem Wiederherstellen: Der Zugangscode dieses Geräts bleibt erhalten, wenn die Sicherung
+ * keinen enthält und zur selben Worker-Adresse gehört. Ältere Sicherungen bringen ihren Zugangscode noch mit.
+ */
+export function settingsAfterRestore(saved, current) {
+  const get = (key) => saved.find((s) => s.key === key)?.value;
+  if (get('bankToken') || !current.bankToken || !get('bankWorkerUrl') || get('bankWorkerUrl') !== current.bankWorkerUrl) return saved;
+  return [...saved.filter((s) => s.key !== 'bankToken'), { key: 'bankToken', value: current.bankToken }];
+}

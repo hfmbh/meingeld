@@ -38,7 +38,7 @@ Nach dem ersten Öffnen funktioniert die App auch offline. Die Texterkennung lä
 - Bei einer Jahresabrechnung lässt sich der neue Abschlag mit einem Tipp in den Vertrag übernehmen.
 
 ### Gehaltsrechner
-*Übersicht → Gehaltsrechner*: berechnet das Gehalt eines Monats aus einem festen **Schichtrhythmus** (z. B. 6 Tage Frühschicht, 4 Tage frei).
+*Übersicht → Gehaltsrechner*: berechnet das Gehalt eines Monats aus einem festen **Schichtrhythmus** (z. B. 5 Tage Schicht, 2 Tage frei).
 - Kalender pro Monat mit den Standardschichten; Wochenenden und Feiertage (je Bundesland) werden erkannt. Antippen eines Tages: Arbeitstage als Urlaub, Krank (mit/ohne AU), mit Mehrarbeit nach Schichtende oder Bereitschaft; freie Tage als Mehrarbeit (Tag/Spät/Nacht oder eigene Zeiten); MAK = Freizeit aus dem Mehrarbeitskonto. Mehrarbeit auch stundenweise (z. B. 18–22 Uhr); Rufbereitschaft nach Uhrzeit (Mo–Sa, Sa ab 22 Uhr, So/Feiertag) mit Wegepauschale je Bereitschaftswoche; Einsätze werden als Mehrarbeit bezahlt und von der Bereitschaft abgezogen.
 - Brutto mit festen Bezügen und Zuschlägen nach der Tarifkarte Stahl NRW (D vom Durchschnittslohn, E vom Ecklohn; Früh/Spät/Nacht, Samstag, Sonntag, Feiertage 100 % bzw. 150 %, steuerfreier Anteil nach § 3b EStG), Mehrarbeit (25 % für die ersten 2 Std. am Tag, danach 50 %; Grundvergütung bis 16 Std. im Monat ausgezahlt, darüber aufs Mehrarbeitskonto), Einmalzahlungen.
 - Netto mit **Lohnsteuer nach dem amtlichen Programmablaufplan 2026**, Soli, Kirchensteuer, Renten-, Arbeitslosen-, Kranken- und Pflegeversicherung (auch freiwillig versichert mit Arbeitgeberzuschuss).
@@ -60,7 +60,7 @@ Umsätze können direkt von der Bank abgerufen werden (PSD2 über [Enable Bankin
 Bereits per CSV importierte Umsätze werden erkannt und nicht doppelt angelegt. Die Freigabe der Bank gilt höchstens 180 Tage und muss dann erneuert werden.
 
 ### Wichtig: Sicherung
-Die Daten liegen im Speicher des Browsers. Wenn du die Browserdaten löschst, das Gerät wechselst oder (bei Safari) die App sehr lange nicht öffnest, können sie verloren gehen. Erstelle deshalb unter **Konten → Sicherung erstellen** regelmäßig eine Sicherungsdatei, z. B. in iCloud Drive oder Google Drive. Sie enthält auch die Belegfotos. Mit **Sicherung wiederherstellen** holst du alles zurück, auch auf einem anderen Gerät. Die Übersicht erinnert dich nach 30 Tagen.
+Die Daten liegen im Speicher des Browsers. Wenn du die Browserdaten löschst, das Gerät wechselst oder (bei Safari) die App sehr lange nicht öffnest, können sie verloren gehen. Erstelle deshalb unter **Konten → Sicherung erstellen** regelmäßig eine Sicherungsdatei, z. B. in iCloud Drive oder Google Drive. Sie enthält auch die Belegfotos und ist nicht verschlüsselt, also nur an einem geschützten Ort ablegen. Der Zugangscode der Bankverbindung ist nicht enthalten; auf einem neuen Gerät trägst du ihn unter *Bankverbindung einrichten* wieder ein. Mit **Sicherung wiederherstellen** holst du alles zurück, auch auf einem anderen Gerät. Die Übersicht erinnert dich nach 30 Tagen.
 
 ## Einmalige Einrichtung (GitHub Pages)
 

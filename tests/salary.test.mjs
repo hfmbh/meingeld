@@ -31,20 +31,19 @@ test('Feiertage NRW und Ostern', () => {
   assert.equal(holidays(2027, 'XX')['2027-11-01'], undefined);
 });
 
-test('Schichtrhythmus 6 Tage Schicht, 4 frei', () => {
-  const rhythm = { start: '2026-12-09', work: 6, off: 4 };
-  const on = ['2026-12-09', '2026-12-14', '2026-12-19', '2026-12-24', '2026-12-29', '2027-01-03'];
-  const off = ['2026-12-15', '2026-12-18', '2026-12-25', '2026-12-28', '2026-12-08', '2026-12-05'];
-  // auch vor dem Bezugstag: 29.11.–4.12. Schicht
-  for (const d of ['2026-11-29', '2026-12-01', '2026-12-04', '2026-11-19']) assert.ok(isShiftDay(d, rhythm), d);
-  for (const d of on) assert.ok(isShiftDay(d, rhythm), d);
-  for (const d of off) assert.ok(!isShiftDay(d, rhythm), d);
-  assert.deepEqual(shiftHours({ start: '05:30', end: '13:45', pauseMin: 30 }), { total: 7.75, night: 0.5, day: 7.25 });
+test('Schichtrhythmus 5 Tage Schicht, 3 frei (erfundene Werte)', () => {
+  const rhythm = { start: '2027-01-04', work: 5, off: 3 };
+  for (const d of ['2027-01-04', '2027-01-08', '2027-01-12', '2027-01-16']) assert.ok(isShiftDay(d, rhythm), d);
+  // auch vor dem Bezugstag: 27.–31.12. Schicht
+  for (const d of ['2026-12-27', '2026-12-31']) assert.ok(isShiftDay(d, rhythm), d);
+  for (const d of ['2027-01-09', '2027-01-11', '2027-01-17', '2027-01-03', '2027-01-01', '2026-12-26']) assert.ok(!isShiftDay(d, rhythm), d);
+  assert.deepEqual(shiftHours({ start: '05:00', end: '13:15', pauseMin: 30 }), { total: 7.75, night: 1, day: 6.75 });
   assert.deepEqual(shiftHours({ start: '22:00', end: '06:00', pauseMin: 30 }), { total: 7.5, night: 7.5, day: 0 });
 });
 
 const profile = normalizeProfile({
   employer: 'Beispiel GmbH',
+  rhythm: { start: '2026-12-30', work: 5, off: 4, shift: { start: '06:00', end: '14:15', pauseMin: 30 } },
   fixed: [{ name: 'Grundgehalt', amount: 4000 }],
   stundenBasis: 30, steuerGrundlohn: 30,
   ecklohn: 15,
@@ -115,7 +114,7 @@ test('Stunden nach Art, auch über Mitternacht', () => {
     { tag: 0, nacht: 0, satTag: 0, satNacht: 2, sonntag: 5.5, feiertag: 0, feiertagHoch: 0, total: 7.5 });
   // Neujahr
   assert.equal(classifyHours('2026-12-31', '22:00', '02:00', 0).feiertagHoch, 4); // Silvester ab 14 Uhr und Neujahr
-  assert.equal(classifyHours('2027-10-03', '05:30', '13:45', 30).feiertag, 7.75);
+  assert.equal(classifyHours('2027-10-03', '06:00', '14:15', 30).feiertag, 7.75);
 });
 const round = (x) => Math.round(x * 100) / 100;
 
@@ -127,16 +126,16 @@ test('Auszahlungstag: letzter Bankarbeitstag', () => {
 
 test('Zuschläge nach Tarifkarte Stahl NRW (D vom Durchschnittslohn, E vom Ecklohn)', () => {
   const p = normalizeProfile({ ...profile, stundenBasis: 40, ecklohn: 20 });
-  const frueh = { start: '05:30', end: '13:45', pauseMin: 30 };
+  const frueh = { start: '05:00', end: '13:15', pauseMin: 30 };
   const lines = (date, shift = frueh) => {
     const out = {};
     for (const l of shiftPremiums({ date }, p, shift)) out[l.key] = [round((out[l.key]?.[0] || 0) + l.hours), l.rate];
     return out;
   };
-  // Mittwoch, Frühschicht: nur Nacht 05:30–06:00 mit 20 % E
-  assert.deepEqual(lines('2027-02-03'), { nacht: [0.5, 4] });
+  // Mittwoch, Frühschicht: nur Nacht 05:00–06:00 mit 20 % E
+  assert.deepEqual(lines('2027-02-03'), { nacht: [1, 4] });
   // Samstag, Frühschicht: 15 % E tagsüber, Nacht 50 % D + 20 % E
-  assert.deepEqual(lines('2027-02-06'), { samstagNacht: [0.5, 20], nacht: [0.5, 4], samstag: [7.25, 3] });
+  assert.deepEqual(lines('2027-02-06'), { samstagNacht: [1, 20], nacht: [1, 4], samstag: [6.75, 3] });
   // Sonntag, Frühschicht: nur 70 % D
   assert.deepEqual(lines('2027-02-07'), { sonntag: [7.75, 28] });
   // Spätschicht Mittwoch 14–22 Uhr: 12,5 % E
@@ -192,7 +191,7 @@ test('Rufbereitschaft nach Uhrzeit, Einsatz als Mehrarbeit, Wegepauschale je Woc
   const p = normalizeProfile({ ...profile, stundenBasis: 40, ecklohn: 20, bereitschaft: { moSa: 2, saAb22: 3, so: 4, wegepauschaleWoche: 35 } });
   const ganz = { from: '00:00', to: '24:00' };
   const hrs = (ls) => Object.fromEntries(ls.map((l) => [l.key, l.hours]));
-  // Mittwoch mit Frühschicht 05:30–13:45: 24 − 8,25 Std. + 0,5 Std. Pause = 16,25 Std.
+  // Mittwoch mit Frühschicht 06:00–14:15: 24 − 8,25 Std. + 0,5 Std. Pause = 16,25 Std.
   const wed = { date: '2027-02-03', weekday: 3, kind: 'schicht', planned: 'schicht', bereitschaft: ganz };
   assert.deepEqual(hrs(standbyLines(wed, p)), { bereitMoSa: 16.25 });
   // Samstag mit Schicht: ab 22 Uhr höherer Satz
@@ -243,33 +242,33 @@ test('TAF: nur Zuschläge, keine Grundvergütung', () => {
 const round2 = (x) => Math.round(x * 100) / 100;
 
 test('Rufbereitschaft standardmäßig 06:00 bis 06:00, Arbeit am nächsten Morgen zählt nicht', () => {
-  const p = normalizeProfile({ ...profile, bereitschaft: { moSa: 2, saAb22: 3, so: 4 } });
+  const p = normalizeProfile({ ...profile, rhythm: { shift: { start: '05:00', end: '13:15', pauseMin: 30 } }, bereitschaft: { moSa: 2, saAb22: 3, so: 4 } });
   const bs = { from: '06:00', to: '06:00' };
-  // Mi Schicht 05:30–13:45 (30 Min. Pause), Do wieder Schicht ab 05:30
+  // Mi Schicht 05:00–13:15 (30 Min. Pause), Do wieder Schicht ab 05:00
   const wed = { date: '2027-02-03', weekday: 3, kind: 'schicht', planned: 'schicht', bereitschaft: bs, next: { date: '2027-02-04', kind: 'schicht' } };
-  // 24 Std. − 7:45 Arbeit am Mittwoch − 0:30 am Donnerstagmorgen + 0:30 Pause = 16,25 Std.
+  // 24 Std. − 7:15 Arbeit am Mittwoch − 1:00 am Donnerstagmorgen + 0:30 Pause = 16,25 Std.
   assert.equal(standbyLines(wed, p).find((l) => l.key === 'bereitMoSa').hours, 16.25);
   // Do frei: dann zählt der Morgen mit
   const wedFree = { ...wed, next: { date: '2027-02-04', kind: 'frei' } };
-  assert.equal(standbyLines(wedFree, p).find((l) => l.key === 'bereitMoSa').hours, 16.75);
+  assert.equal(standbyLines(wedFree, p).find((l) => l.key === 'bereitMoSa').hours, 17.25);
 });
 
-test('Bereitschaftswoche alle 8 Wochen, freie Tage als Mehrarbeit (erfundene Werte)', async () => {
+test('Bereitschaftswoche alle 6 Wochen, freie Tage als Mehrarbeit (erfundene Werte)', async () => {
   const { nextStandbyWeeks, standbyWeekStart } = await import('../web/js/logic/salary.js');
-  const plan = { start: '2026-12-28', everyWeeks: 8, freiMehrarbeit: true };
+  const plan = { start: '2026-12-21', everyWeeks: 6, freiMehrarbeit: true };
   assert.deepEqual(nextStandbyWeeks(plan, '2026-12-05', 3), [
-    { from: '2026-12-28', to: '2027-01-03' }, { from: '2027-02-22', to: '2027-02-28' }, { from: '2027-04-19', to: '2027-04-25' },
+    { from: '2026-12-21', to: '2026-12-27' }, { from: '2027-02-01', to: '2027-02-07' }, { from: '2027-03-15', to: '2027-03-21' },
   ]);
-  assert.equal(standbyWeekStart('2027-01-03', plan), '2026-12-28');
-  assert.equal(standbyWeekStart('2027-01-04', plan), null);
+  assert.equal(standbyWeekStart('2026-12-27', plan), '2026-12-21');
+  assert.equal(standbyWeekStart('2026-12-28', plan), null);
   assert.equal(standbyWeekStart('2026-11-02', plan), null); // nicht rückwirkend
   const p = normalizeProfile({ ...profile, bereitschaft: { moSa: 1, so: 2, wegepauschaleWoche: 10 }, bereitschaftPlan: plan });
-  const days = monthDays('2026-12', p).filter((d) => d.date >= '2026-12-28');
+  const days = monthDays('2026-12', p).filter((d) => d.date >= '2026-12-21' && d.date <= '2026-12-27');
   assert.ok(days.every((d) => d.bereitschaft && d.fromPlan));
   assert.ok(days.every((d) => (d.planned === 'frei' ? d.kind === 'mehrarbeit' : d.kind === 'schicht')));
   assert.equal(days.filter((d) => d.bereitschaftWoche).length, 1);
   // Eigener Eintrag geht vor
-  const own = monthDays('2026-12', p, { '2026-12-29': { kind: 'urlaub' } }).find((d) => d.date === '2026-12-29');
+  const own = monthDays('2026-12', p, { '2026-12-22': { kind: 'urlaub' } }).find((d) => d.date === '2026-12-22');
   assert.equal(own.kind, 'urlaub'); assert.ok(!own.bereitschaft);
   const r = calcMonth('2026-12', p);
   assert.ok(r.lines.some((l) => l.key === 'wegepauschale'));

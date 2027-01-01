@@ -396,7 +396,7 @@ export function standbyLines(day, profile) {
     return lines;
   }
   // Arbeitszeiten (Minuten ab 0 Uhr dieses Tages); die Bereitschaft läuft standardmäßig 06:00 bis 06:00 des Folgetags,
-  // deshalb zählt auch die Arbeit am nächsten Morgen (z. B. Frühschicht ab 05:30) als Arbeitszeit
+  // deshalb zählt auch die Arbeit am nächsten Morgen (z. B. Frühschicht vor 06:00) als Arbeitszeit
   const { busy, pause } = busyOf(day, profile);
   const next = day.next || plannedDay(addDays(day.date, 1), profile);
   for (const [a, z] of busyOf(next, profile).busy) busy.push([a + 1440, z + 1440]);
@@ -580,10 +580,10 @@ export function calcMonth(key, profile, month = {}) {
 export const DEFAULT_PROFILE = {
   employer: '',
   state: 'NW',
-  rhythm: { start: '2026-12-10', work: 6, off: 4, shift: { start: '05:30', end: '13:45', pauseMin: 30 } },
+  rhythm: { start: '2024-01-01', work: 5, off: 2, shift: { start: '06:00', end: '14:00', pauseMin: 30 } }, // neutrale Vorgabe: Mo–Fr
   // Vorlagen für Mehrarbeit
   shiftTypes: [
-    { name: 'Tag', start: '05:30', end: '13:45', pauseMin: 30 },
+    { name: 'Tag', start: '06:00', end: '14:00', pauseMin: 30 },
     { name: 'Spät', start: '14:00', end: '22:00', pauseMin: 30 },
     { name: 'Nacht', start: '22:00', end: '06:00', pauseMin: 30 },
   ],
@@ -604,7 +604,7 @@ export const DEFAULT_PROFILE = {
   urlaubProStd: 0,
   krankProStd: 0,
   bereitschaft: { moSa: 0, saAb22: 0, so: 0, feiertag: 0, feiertagHoch: 0, wegepauschaleWoche: 0 },
-  bereitschaftPlan: { start: null, everyWeeks: 8, freiMehrarbeit: true }, // wiederkehrende Bereitschaftswoche
+  bereitschaftPlan: { start: null, everyWeeks: 4, freiMehrarbeit: true }, // wiederkehrende Bereitschaftswoche
   urlaub: { anspruch: 0, startJahr: null, uebertrag: 0 }, // Urlaubskonto: Tage pro Jahr, ab welchem Jahr, Resturlaub aus dem Vorjahr
   extras: [],
   oneTime: [],

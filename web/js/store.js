@@ -11,6 +11,7 @@ import { addDays, daysBetween, round2, sum, today, uid } from './util.js';
 import { step } from './logic/detector.js';
 import { findDuplicates, sourceOf } from './logic/duplicates.js';
 import { samePayment } from './logic/bank.js';
+import { settingsAfterRestore, settingsForBackup } from './logic/backup.js';
 
 const DB_NAME = 'meingeld';
 const DB_VERSION = 1;
@@ -616,7 +617,7 @@ export async function exportBackup() {
     app: 'QuantumCash', format: 1, exportedAt: new Date().toISOString(),
     accounts: state.accounts, transactions: state.transactions, rules: state.rules, budgets: state.budgets,
     contracts: state.contracts, receipts: state.receipts,
-    settings: Object.entries(state.settings).map(([key, value]) => ({ key, value })),
+    settings: settingsForBackup(state.settings),
     pages: await Promise.all(pages.map(async (p) => ({ id: p.id, receiptId: p.receiptId, index: p.index, type: p.type, data: await blobToDataURL(p.blob) }))),
   };
   return new Blob([JSON.stringify(data)], { type: 'application/json' });
@@ -625,13 +626,14 @@ export async function exportBackup() {
 export async function importBackup(text) {
   const data = JSON.parse(text);
   if (data.app !== 'QuantumCash' && data.app !== 'MeinGeld') throw new Error('Das ist keine QuantumCash-Sicherung.');
+  const settings = settingsAfterRestore(data.settings || [], state.settings); // vor dem Löschen
   await deleteEverything();
   const pages = await Promise.all((data.pages || []).map(async (p) => ({
     id: p.id, receiptId: p.receiptId, index: p.index, type: p.type, blob: await (await fetch(p.data)).blob(),
   })));
   const changes = {
     accounts: data.accounts || [], transactions: data.transactions || [], rules: data.rules || [], budgets: data.budgets || [],
-    contracts: data.contracts || [], receipts: data.receipts || [], settings: data.settings || [], pages,
+    contracts: data.contracts || [], receipts: data.receipts || [], settings, pages,
   };
   await persist(changes);
   for (const n of ['accounts', 'transactions', 'rules', 'budgets', 'contracts', 'receipts']) state[n] = changes[n];
