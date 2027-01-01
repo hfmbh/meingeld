@@ -70,7 +70,7 @@ export function BankRows() {
     return html`
       <${Row} onClick=${() => openSheet(BankSetupSheet, {})}>
         <span class="row-icon">🏦</span>
-        <span class="grow">Bank verbinden<br /><span class="muted small">Umsätze automatisch abrufen (einmalige Einrichtung)</span></span>
+        <span class="grow">Bank verbinden<br /><span class="muted small">${bankConfig().url ? 'Zugangscode nach der Wiederherstellung neu eintragen' : 'Umsätze automatisch abrufen (einmalige Einrichtung)'}</span></span>
       <//>`;
   }
   const sync = async () => {
@@ -132,8 +132,10 @@ export function BankManageSheet({ close }) {
 
 export function BankSetupSheet({ close }) {
   const config = bankConfig();
+  // Aus einer Sicherung: Worker-Adresse bekannt, Zugangscode (steht nicht in der Datei) fehlt
+  const [restored] = useState(!!config.url && !config.token);
   const [url, setUrl] = useState(config.url);
-  const [token, setToken] = useState(config.token || newToken());
+  const [token, setToken] = useState(config.token || (restored ? '' : newToken()));
   const [workerCode, setWorkerCode] = useState(null);
   const [pem, setPem] = useState(null);
   const [status, setStatus] = useState(null);
@@ -141,7 +143,7 @@ export function BankSetupSheet({ close }) {
 
   useEffect(() => {
     // Zugangscode sofort merken, damit er beim erneuten Öffnen gleich bleibt
-    if (!config.token) setSetting('bankToken', token);
+    if (token && !config.token) setSetting('bankToken', token);
     fetch('./bank-worker.js').then((r) => r.text()).then(setWorkerCode).catch(() => setWorkerCode(null));
   }, []);
 
@@ -182,6 +184,7 @@ export function BankSetupSheet({ close }) {
 
   return html`
     <${Sheet} title="Bankverbindung einrichten" close=${() => close()} onSave=${() => { save(); close(true); }} saveDisabled=${!url.trim() || !token.trim()}>
+      ${restored && html`<${Section}><div class="row hint"><span class="hint-icon">🔑</span><span>Der Zugangscode steht aus Sicherheitsgründen nicht in der Sicherung. Trage unter 3. den APP_TOKEN deines Workers ein – oder setze dort und im Worker einen neuen.</span></div><//>`}
       <${Section} header="1. Enable Banking" footer=${`Anwendung im Control Panel von enablebanking.com anlegen (Production). Als Redirect-URL eintragen: ${redirectUrl()}`}>
         <${Row} onClick=${() => copy(redirectUrl(), 'Redirect-URL')} chevron=${false}><span class="grow link-text">Redirect-URL kopieren</span><//>
       <//>

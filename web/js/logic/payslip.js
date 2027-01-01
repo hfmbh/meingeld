@@ -1,5 +1,5 @@
 // Gehaltsabrechnung (Text aus dem PDF) einlesen und mit der Berechnung des Gehaltsrechners vergleichen.
-// Aufbau wie bei der Entgeltabrechnung von SAP HCM (z. B. thyssenkrupp Steel): Zeilen "Lohnart Kennz. Bezeichnung
+// Aufbau wie bei der Entgeltabrechnung von SAP HCM: Zeilen "Lohnart Kennz. Bezeichnung
 // Anzahl Betrag/Std. Betrag davon steuerfrei". Rückrechnungen ("MONAT: R 10 / 2026 aus 11 / 2026") stehen getrennt.
 // Es werden nur Zahlen übernommen – keine Namen, Adressen, Kontonummern oder Kennnummern.
 // Reine Logik (testbar).
